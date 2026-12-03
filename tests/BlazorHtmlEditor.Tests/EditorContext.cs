@@ -12,6 +12,7 @@ public abstract class EditorContext : BunitContext
         JSInterop.Mode = JSRuntimeMode.Strict;
         Module = JSInterop.SetupModule(EditorModule.Path);
         Module.SetupVoid("setPreview", _ => true).SetVoidResult();
+        Module.SetupVoid("disposeInstance", _ => true).SetVoidResult();
         Handle = Module.SetupModule("create", _ => true);
         Handle.SetupVoid(_ => true).SetVoidResult();
         Handle.Setup<bool>("insert", _ => true).SetResult(true);
@@ -32,7 +33,7 @@ public abstract class EditorContext : BunitContext
     protected IReadOnlyList<JSRuntimeInvocation> ModuleCalls(string identifier) =>
         Module.Invocations[identifier].ToList();
 
-    private protected static EditorCreateOptions CreateOptions(JSRuntimeInvocation create) => (EditorCreateOptions)create.Arguments[4]!;
+    private protected static EditorCreateOptions CreateOptions(JSRuntimeInvocation create) => (EditorCreateOptions)create.Arguments[5]!;
 
     protected sealed class Parent
     {

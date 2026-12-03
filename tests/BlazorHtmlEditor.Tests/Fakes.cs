@@ -30,6 +30,10 @@ internal sealed class FakeStreamReference : IJSStreamReference
 
 internal sealed class FakeJSObjectReference : IJSObjectReference
 {
+    public Func<string, object?[]?, object?>? Handler { get; set; }
+
+    public ConcurrentQueue<(string Identifier, object?[]? Args)> Invocations { get; } = new();
+
     public ConcurrentQueue<string> Calls { get; } = new();
 
     public TaskCompletionSource Disposed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -37,7 +41,14 @@ internal sealed class FakeJSObjectReference : IJSObjectReference
     public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
     {
         Calls.Enqueue(identifier);
-        return ValueTask.FromResult(default(TValue)!);
+        Invocations.Enqueue((identifier, args));
+        var result = Handler?.Invoke(identifier, args);
+        if (result is Exception ex)
+        {
+            return ValueTask.FromException<TValue>(ex);
+        }
+
+        return ValueTask.FromResult(result is TValue typed ? typed : default(TValue)!);
     }
 
     public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
@@ -122,8 +133,13 @@ internal sealed class ScriptedModule : IJSObjectReference
         _handler = handler;
     }
 
+    public ConcurrentQueue<string> Calls { get; } = new();
+
+    public TaskCompletionSource Disposed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
     {
+        Calls.Enqueue(identifier);
         var result = _handler(identifier, args);
         if (result is Task<IJSObjectReference> pending)
         {
@@ -135,5 +151,9 @@ internal sealed class ScriptedModule : IJSObjectReference
 
     public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public ValueTask DisposeAsync()
+    {
+        Disposed.TrySetResult();
+        return ValueTask.CompletedTask;
+    }
 }

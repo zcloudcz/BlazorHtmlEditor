@@ -1,17 +1,23 @@
 import { monacoManifest } from './monaco-manifest.js';
 import { registerRazorLanguage, razorLanguageId } from './razor-language.js';
+import {
+  TextInstance,
+  analyze,
+  createInstance,
+  disposeInstance as disposeTextInstance,
+  liveInstances,
+  transportStats,
+} from './fallback.js';
+import { buildPreviewDocument } from './preview.js';
 
-const LARGE_VALUE_BYTES = 16 * 1024;
 const MARKER_DELAY_MS = 500;
 const MARKER_OWNER = 'blazorhtmleditor.placeholders';
 const MAX_MARKERS = 1000;
-const PREVIEW_CSP = "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:";
+const FORMAT_KEYBINDINGS_REMOVED = Symbol.for('blazorhtmleditor.formatKeybindingsRemoved');
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-const instances = new Set();
 const placeholderModels = new Map();
 const completionProviders = new Map();
+const formatGate = new Set();
 
 let monacoInstance = null;
 let monacoPromise = null;
@@ -19,6 +25,8 @@ let ownAmd = null;
 let themeMode = 'vs';
 let themeQuery = null;
 let themeListener = null;
+
+export { analyze, buildPreviewDocument };
 
 export function localMonacoBase() {
   return new URL(`../monaco/${monacoManifest.version}/`, import.meta.url).href;
@@ -28,12 +36,12 @@ export function monacoVersion() {
   return monacoManifest.version;
 }
 
-export async function create(root, host, textarea, dotnet, options, valueStream) {
-  const opts = { ...options };
-  if (valueStream) {
-    opts.value = await readStreamText(valueStream);
-  }
-  return new EditorInstance(root, host, textarea, dotnet, opts);
+export function create(id, root, host, textarea, dotnet, options, valueStream) {
+  return createInstance(id, (opts) => new EditorInstance(root, host, textarea, dotnet, opts), valueStream, options);
+}
+
+export function disposeInstance(id) {
+  disposeTextInstance(id);
 }
 
 export function setPreview(iframe, html) {
@@ -43,85 +51,22 @@ export function setPreview(iframe, html) {
   iframe.srcdoc = buildPreviewDocument(html ?? '');
 }
 
-export function buildPreviewDocument(html) {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  for (const meta of Array.from(doc.querySelectorAll('meta[http-equiv]'))) {
-    const kind = (meta.getAttribute('http-equiv') || '').trim().toLowerCase();
-    if (kind === 'refresh') {
-      meta.remove();
-    }
+export function __bheStats() {
+  const stats = transportStats();
+  let editors = 0;
+  let models = 0;
+  for (const instance of liveInstances()) {
+    editors += instance.editor ? 1 : 0;
+    models += instance.model ? 1 : 0;
   }
-  const csp = doc.createElement('meta');
-  csp.setAttribute('http-equiv', 'Content-Security-Policy');
-  csp.setAttribute('content', PREVIEW_CSP);
-  const base = doc.createElement('base');
-  base.setAttribute('target', '_blank');
-  doc.head.prepend(csp, base);
-  return serializeDoctype(doc.doctype) + doc.documentElement.outerHTML;
-}
-
-function serializeDoctype(doctype) {
-  if (!doctype) {
-    return '';
-  }
-  let text = `<!DOCTYPE ${doctype.name}`;
-  if (doctype.publicId) {
-    text += ` PUBLIC "${doctype.publicId}"`;
-    if (doctype.systemId) {
-      text += ` "${doctype.systemId}"`;
-    }
-  } else if (doctype.systemId) {
-    text += ` SYSTEM "${doctype.systemId}"`;
-  }
-  return text + '>';
-}
-
-export function analyze(text) {
-  const bom = text.length > 0 && text.charCodeAt(0) === 0xfeff;
-  const body = bom ? text.slice(1) : text;
-  let crlf = 0;
-  let lf = 0;
-  let cr = 0;
-  for (let i = 0; i < body.length; i++) {
-    const c = body.charCodeAt(i);
-    if (c === 13) {
-      if (body.charCodeAt(i + 1) === 10) {
-        crlf++;
-        i++;
-      } else {
-        cr++;
-      }
-    } else if (c === 10) {
-      lf++;
-    }
-  }
-  const kinds = (crlf > 0 ? 1 : 0) + (lf > 0 ? 1 : 0) + (cr > 0 ? 1 : 0);
-  return { bom, body, eol: crlf > lf ? '\r\n' : '\n', mixed: kinds > 1 || cr > 0 };
-}
-
-function toTextarea(body) {
-  return body.replace(/\r\n?/g, '\n');
-}
-
-function restoreFromTextarea(value, fmt) {
-  const lf = value.replace(/\r\n?/g, '\n');
-  return (fmt.bom ? '﻿' : '') + (fmt.eol === '\r\n' ? lf.replace(/\n/g, '\r\n') : lf);
-}
-
-function isLarge(text) {
-  if (text.length > LARGE_VALUE_BYTES) {
-    return true;
-  }
-  return encoder.encode(JSON.stringify(text)).length > LARGE_VALUE_BYTES;
-}
-
-async function readStreamText(streamRef) {
-  const buffer = await streamRef.arrayBuffer();
-  return decoder.decode(buffer);
-}
-
-function escapeRegex(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return {
+    ...stats,
+    editors,
+    models,
+    placeholderModels: placeholderModels.size,
+    completionProviders: completionProviders.size,
+    themeListeners: themeListener ? 1 : 0,
+  };
 }
 
 function errorMessage(error) {
@@ -129,6 +74,10 @@ function errorMessage(error) {
     return error.message;
   }
   return String(error);
+}
+
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function languageId(language) {
@@ -142,7 +91,16 @@ function languageId(language) {
   }
 }
 
-function isCompatibleMonaco(m) {
+function majorMinor(version) {
+  const match = /^(\d+)\.(\d+)/.exec(String(version || ''));
+  return match ? `${match[1]}.${match[2]}` : null;
+}
+
+function monacoVersionOf(m) {
+  return m && (m.version || (globalThis.MonacoEnvironment && globalThis.MonacoEnvironment.monacoVersion));
+}
+
+function hasMonacoApi(m) {
   return !!(
     m &&
     m.editor &&
@@ -155,6 +113,24 @@ function isCompatibleMonaco(m) {
     m.languages &&
     typeof m.languages.registerCompletionItemProvider === 'function' &&
     typeof m.languages.setMonarchTokensProvider === 'function'
+  );
+}
+
+export function isCompatibleMonaco(m) {
+  if (!hasMonacoApi(m)) {
+    return false;
+  }
+  const version = majorMinor(monacoVersionOf(m));
+  return version === null || version === majorMinor(monacoManifest.version);
+}
+
+function isMonacoAmdRequire(fn) {
+  return (
+    typeof fn === 'function' &&
+    typeof fn.config === 'function' &&
+    typeof fn.getConfig === 'function' &&
+    typeof fn.getBuildInfo === 'function' &&
+    typeof fn.getStats === 'function'
   );
 }
 
@@ -179,28 +155,37 @@ function loadMonaco(baseUrl) {
 
 async function loadMonacoCore(baseUrl) {
   if (isCompatibleMonaco(globalThis.monaco)) {
+    gateFormatting(globalThis.monaco);
     return globalThis.monaco;
   }
   const base = new URL(baseUrl || localMonacoBase(), document.baseURI).href.replace(/\/?$/, '/');
   const vs = base + 'vs';
   const previousRequire = Object.getOwnPropertyDescriptor(globalThis, 'require');
   const previousDefine = Object.getOwnPropertyDescriptor(globalThis, 'define');
-  const foreignMonacoLoader = !ownAmd && typeof globalThis.AMDLoader !== 'undefined';
+  const loaderPresent = typeof globalThis.AMDLoader !== 'undefined';
+  const foreignMonacoLoader = !ownAmd && loaderPresent && isMonacoAmdRequire(globalThis.require);
+  if (!ownAmd && loaderPresent && !foreignMonacoLoader) {
+    throw new Error('A Monaco AMD loader was loaded on this page earlier but its require() was replaced; Monaco cannot be loaded again.');
+  }
   try {
     if (ownAmd) {
       globalThis.require = ownAmd.require;
       globalThis.define = ownAmd.define;
+      if (typeof ownAmd.require.reset === 'function') {
+        ownAmd.require.reset();
+      }
+      ownAmd.require.config({ paths: { vs } });
     } else if (!foreignMonacoLoader) {
       clearGlobal('require');
       clearGlobal('define');
       await injectScript(`${vs}/loader.js`);
-      if (typeof globalThis.require === 'function' && typeof globalThis.define === 'function') {
+      if (isMonacoAmdRequire(globalThis.require) && typeof globalThis.define === 'function') {
         ownAmd = { require: globalThis.require, define: globalThis.define };
         ownAmd.require.config({ paths: { vs } });
       }
     }
     const amdRequire = globalThis.require;
-    if (typeof amdRequire !== 'function' || typeof amdRequire.config !== 'function') {
+    if (!isMonacoAmdRequire(amdRequire)) {
       throw new Error('The Monaco AMD loader did not initialize.');
     }
     const modules = ['vs/editor/editor.main', ...(foreignMonacoLoader ? [] : monacoManifest.preload)];
@@ -210,13 +195,46 @@ async function loadMonacoCore(baseUrl) {
     restoreGlobal('define', previousDefine);
   }
   const m = globalThis.monaco;
-  if (!isCompatibleMonaco(m)) {
+  if (!hasMonacoApi(m)) {
     throw new Error('Monaco loaded but the global monaco API is missing or incompatible.');
   }
   if (!foreignMonacoLoader) {
     configureWorkers(vs);
   }
+  gateFormatting(m);
   return m;
+}
+
+function gateFormatting(m) {
+  const languages = m.languages;
+  if (!languages[FORMAT_KEYBINDINGS_REMOVED]) {
+    for (const name of ['registerDocumentFormattingEditProvider', 'registerDocumentRangeFormattingEditProvider']) {
+      const original = languages[name];
+      if (typeof original !== 'function') {
+        continue;
+      }
+      const method = name === 'registerDocumentFormattingEditProvider' ? 'provideDocumentFormattingEdits' : 'provideDocumentRangeFormattingEdits';
+      languages[name] = function (selector, provider) {
+        const gated = Object.create(provider);
+        gated[method] = function (model, ...args) {
+          if (!formatGate.has(model.uri.toString())) {
+            return [];
+          }
+          return provider[method](model, ...args);
+        };
+        return original.call(this, selector, gated);
+      };
+    }
+    if (typeof m.editor.addKeybindingRules === 'function' && m.KeyMod && m.KeyCode) {
+      const { KeyMod, KeyCode } = m;
+      m.editor.addKeybindingRules([
+        { keybinding: KeyMod.Shift | KeyMod.Alt | KeyCode.KeyF, command: '-editor.action.formatDocument' },
+        { keybinding: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyI, command: '-editor.action.formatDocument' },
+        { keybinding: KeyMod.chord(KeyMod.CtrlCmd | KeyCode.KeyK, KeyMod.CtrlCmd | KeyCode.KeyF), command: '-editor.action.formatSelection' },
+      ]);
+    }
+    languages[FORMAT_KEYBINDINGS_REMOVED] = true;
+  }
 }
 
 function clearGlobal(name) {
@@ -267,6 +285,7 @@ function workerAsset(label) {
 function configureWorkers(vs) {
   const workerUrl = (label) => `${vs}/${workerAsset(label)}`;
   globalThis.MonacoEnvironment = {
+    monacoVersion: monacoManifest.version,
     getWorkerUrl: (_moduleId, label) => workerUrl(label),
     getWorker: (_moduleId, label) => {
       const url = workerUrl(label);
@@ -299,7 +318,7 @@ function applyTheme(monaco, mode) {
 }
 
 function ensureCompletionProvider(monaco, language, trigger) {
-  let entry = completionProviders.get(language);
+  const entry = completionProviders.get(language);
   if (entry && (!trigger || entry.triggers.has(trigger))) {
     return;
   }
@@ -330,6 +349,15 @@ function releaseShared() {
   }
   themeQuery = null;
   themeListener = null;
+}
+
+function anyMonacoInstanceAlive() {
+  for (const instance of liveInstances()) {
+    if (instance instanceof EditorInstance) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function editorOptions(o) {
@@ -364,21 +392,11 @@ function editorOptions(o) {
   };
 }
 
-class EditorInstance {
+class EditorInstance extends TextInstance {
   constructor(root, host, textarea, dotnet, options) {
-    this.root = root;
-    this.host = host;
-    this.textarea = textarea || null;
-    this.dotnet = dotnet;
-    this.options = options;
+    super(root, textarea, dotnet, options);
     this.state = 'loading';
-    this.value = options.value ?? '';
-    this.fmt = analyze(this.value);
-    this.writeSeq = options.writeSeq ?? 0;
-    this.rev = 0;
-    this.reportedRev = 0;
-    this.timer = 0;
-    this.inflight = false;
+    this.host = host;
     this.suppress = 0;
     this.monaco = null;
     this.editor = null;
@@ -386,13 +404,11 @@ class EditorInstance {
     this.disposables = [];
     this.placeholders = null;
     this.markerTimer = 0;
-    this.onTextareaInput = () => this.changed();
-    if (this.textarea) {
-      this.textarea.addEventListener('input', this.onTextareaInput);
-      this.applyFallback(false);
-    }
-    instances.add(this);
     this.init();
+  }
+
+  activeTimers() {
+    return super.activeTimers() + (this.markerTimer ? 1 : 0);
   }
 
   async init() {
@@ -429,12 +445,21 @@ class EditorInstance {
     this.monaco = monaco;
     registerRazorLanguage(monaco);
     applyTheme(monaco, this.options.theme);
-    const text = this.takeOver();
+    const text = this.read();
     const fmt = analyze(text);
     this.fmt = fmt;
-    const model = monaco.editor.createModel(fmt.body, languageId(this.options.language));
+    const eol = fmt.eol === '\r\n' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF;
+    let model;
+    if (fmt.body.charCodeAt(0) === 0xfeff) {
+      model = monaco.editor.createModel('', languageId(this.options.language));
+      model.setEOL(eol);
+      model.applyEdits([{ range: model.getFullModelRange(), text: fmt.body }]);
+    } else {
+      model = monaco.editor.createModel(fmt.body, languageId(this.options.language));
+      model.setEOL(eol);
+    }
+    model.updateOptions({ trimAutoWhitespace: false });
     this.model = model;
-    model.setEOL(fmt.eol === '\r\n' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
     this.root?.setAttribute('data-bhe-state', 'ready');
     this.editor = monaco.editor.create(this.host, { model, ...editorOptions(this.options) });
     this.disposables.push(
@@ -445,9 +470,7 @@ class EditorInstance {
       }),
     );
     this.state = 'ready';
-    if (this.textarea) {
-      this.textarea.removeEventListener('input', this.onTextareaInput);
-    }
+    this.detachTextarea();
     this.attachPlaceholders();
     if (text !== this.value) {
       this.changed();
@@ -464,6 +487,7 @@ class EditorInstance {
     this.disposables = [];
     if (this.model) {
       placeholderModels.delete(this.model.uri.toString());
+      formatGate.delete(this.model.uri.toString());
     }
     if (this.editor) {
       this.editor.dispose();
@@ -475,142 +499,23 @@ class EditorInstance {
     this.model = null;
   }
 
-  takeOver() {
-    if (!this.textarea) {
-      return this.value;
-    }
-    const current = this.textarea.value;
-    if (current === toTextarea(this.fmt.body)) {
-      return this.value;
-    }
-    return restoreFromTextarea(current, this.fmt);
-  }
-
-  applyFallback(writeValue) {
-    const ta = this.textarea;
-    if (!ta) {
-      return;
-    }
-    if (writeValue) {
-      ta.value = toTextarea(this.fmt.body);
-    }
-    ta.readOnly = !!this.options.readOnly || this.fmt.mixed;
-  }
-
   read() {
     if (this.model) {
       const eolPreference = this.monaco.editor.EndOfLinePreference.TextDefined;
       return (this.fmt.bom ? '﻿' : '') + this.model.getValue(eolPreference, false);
     }
-    if (this.textarea) {
-      const current = this.textarea.value;
-      if (current === toTextarea(this.fmt.body)) {
-        return this.value;
-      }
-      return restoreFromTextarea(current, this.fmt);
-    }
-    return this.value;
+    return super.read();
   }
 
-  changed() {
-    if (this.state === 'disposed') {
-      return;
-    }
-    this.rev++;
-    this.schedule();
+  afterChange() {
     this.scheduleMarkers();
   }
 
-  schedule() {
-    clearTimeout(this.timer);
-    const delay = Math.max(0, this.options.debounceMs ?? 300);
-    this.timer = setTimeout(() => {
-      this.timer = 0;
-      this.notify();
-    }, delay);
-  }
-
-  async notify() {
-    if (this.state === 'disposed' || this.inflight || this.rev === this.reportedRev) {
-      return;
-    }
-    const rev = this.rev;
-    const seq = this.writeSeq;
-    const text = this.read();
-    this.reportedRev = rev;
-    this.inflight = true;
-    try {
-      await this.dotnet.invokeMethodAsync('OnChanged', seq, rev, isLarge(text) ? null : text);
-    } catch {
-    } finally {
-      this.inflight = false;
-    }
-    if (this.state !== 'disposed' && this.rev !== this.reportedRev && !this.timer) {
-      this.notify();
-    }
-  }
-
-  call(method, ...args) {
-    if (this.state === 'disposed' || !this.dotnet) {
-      return;
-    }
-    try {
-      const pending = this.dotnet.invokeMethodAsync(method, ...args);
-      if (pending && typeof pending.catch === 'function') {
-        pending.catch(() => {});
-      }
-    } catch {
-    }
-  }
-
-  getInfo() {
-    const text = this.read();
-    return isLarge(text) ? { text: null } : { text };
-  }
-
-  readStream() {
-    return encoder.encode(this.read());
-  }
-
-  flush(knownRev) {
-    clearTimeout(this.timer);
-    this.timer = 0;
-    const seq = this.writeSeq;
-    const rev = this.rev;
-    this.reportedRev = rev;
-    if (rev === knownRev) {
-      return { seq, rev, changed: false, text: null };
-    }
-    const text = this.read();
-    return { seq, rev, changed: true, text: isLarge(text) ? null : text };
-  }
-
-  async setValueStream(seq, streamRef) {
-    const text = await readStreamText(streamRef);
-    this.setValue(seq, text);
-  }
-
-  setValue(seq, text) {
-    if (this.state === 'disposed' || seq < this.writeSeq) {
-      return;
-    }
-    this.writeSeq = seq;
-    clearTimeout(this.timer);
-    this.timer = 0;
-    this.reportedRev = this.rev;
-    const value = text ?? '';
-    const fmt = analyze(value);
-    this.value = value;
+  applyValue(fmt) {
     if (!this.model) {
-      this.fmt = fmt;
-      this.applyFallback(true);
+      super.applyValue(fmt);
       return;
     }
-    this.applyToModel(fmt);
-    this.scheduleMarkers();
-  }
-
-  applyToModel(fmt) {
     const monaco = this.monaco;
     const model = this.model;
     const editor = this.editor;
@@ -637,38 +542,31 @@ class EditorInstance {
       this.suppress--;
     }
     editor.setScrollPosition({ scrollTop, scrollLeft }, 1);
+    this.scheduleMarkers();
   }
 
   insert(text) {
+    if (!this.editor) {
+      return super.insert(text);
+    }
     if (this.state === 'disposed' || this.options.readOnly) {
       return false;
     }
-    if (this.editor) {
-      const selections = this.editor.getSelections() || [];
-      this.editor.pushUndoStop();
-      this.editor.executeEdits(
-        'blazorhtmleditor',
-        selections.map((range) => ({ range, text, forceMoveMarkers: true })),
-      );
-      this.editor.pushUndoStop();
-      return true;
-    }
-    const ta = this.textarea;
-    if (!ta || ta.readOnly) {
-      return false;
-    }
-    const start = ta.selectionStart ?? ta.value.length;
-    const end = ta.selectionEnd ?? start;
-    ta.setRangeText(toTextarea(text), start, end, 'end');
-    this.changed();
+    const selections = this.editor.getSelections() || [];
+    this.editor.pushUndoStop();
+    this.editor.executeEdits(
+      'blazorhtmleditor',
+      selections.map((range) => ({ range, text, forceMoveMarkers: true })),
+    );
+    this.editor.pushUndoStop();
     return true;
   }
 
   focus() {
     if (this.editor) {
       this.editor.focus();
-    } else if (this.textarea) {
-      this.textarea.focus();
+    } else {
+      super.focus();
     }
   }
 
@@ -680,7 +578,13 @@ class EditorInstance {
     if (!action || (typeof action.isSupported === 'function' && !action.isSupported())) {
       return false;
     }
-    await action.run();
+    const key = this.model.uri.toString();
+    formatGate.add(key);
+    try {
+      await action.run();
+    } finally {
+      formatGate.delete(key);
+    }
     return true;
   }
 
@@ -811,25 +715,16 @@ class EditorInstance {
     if (this.state === 'disposed') {
       return;
     }
-    this.state = 'disposed';
-    clearTimeout(this.timer);
     clearTimeout(this.markerTimer);
-    this.timer = 0;
     this.markerTimer = 0;
-    if (this.textarea) {
-      this.textarea.removeEventListener('input', this.onTextareaInput);
-    }
     if (this.model && this.monaco) {
       this.monaco.editor.setModelMarkers(this.model, MARKER_OWNER, []);
     }
     this.destroyEditor();
     this.root?.removeAttribute('data-bhe-state');
-    this.dotnet = null;
-    this.textarea = null;
     this.host = null;
-    this.root = null;
-    instances.delete(this);
-    if (instances.size === 0) {
+    super.dispose();
+    if (!anyMonacoInstanceAlive()) {
       releaseShared();
     }
   }

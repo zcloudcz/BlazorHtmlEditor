@@ -13,6 +13,7 @@ public partial class HtmlCodeEditor : IAsyncDisposable
 
     private readonly SemaphoreSlim _applyLock = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly string _instanceId = Guid.NewGuid().ToString("N");
 
     private ElementReference _root;
     private ElementReference _host;
@@ -23,6 +24,7 @@ public partial class HtmlCodeEditor : IAsyncDisposable
     private ILogger _logger = NullLogger.Instance;
     private BlazorHtmlEditorOptions _options = new();
     private IReadOnlyDictionary<string, object>? _fallbackAttributes;
+    private Task? _initTask;
 
     private string _lastKnownValue = string.Empty;
     private string _paramValue = string.Empty;
@@ -40,6 +42,8 @@ public partial class HtmlCodeEditor : IAsyncDisposable
     private EditorJsOptions? _sentOptions;
     private IEnumerable<PlaceholderInfo>? _placeholdersParam;
     private bool _placeholdersResolved;
+    private long _placeholderGeneration;
+    private CancellationTokenSource? _placeholderCts;
     private IReadOnlyList<PlaceholderInfo>? _effectivePlaceholders;
     private PlaceholderJsConfig? _placeholderConfig;
     private PlaceholderJsConfig? _sentPlaceholderConfig;
@@ -109,6 +113,12 @@ public partial class HtmlCodeEditor : IAsyncDisposable
 
     public bool IsMonacoReady => _ready;
 
+    internal DateTimeOffset? LastEditUtc { get; private set; }
+
+    internal string InstanceId => _instanceId;
+
+    internal bool UsesFallbackModule { get; private set; }
+
     private HtmlEditorTexts T => Texts ?? _options.Texts ?? HtmlEditorTexts.Default;
 
     private string EffectiveAriaLabel => string.IsNullOrEmpty(AriaLabel) ? T.EditorAriaLabel : AriaLabel;
@@ -149,7 +159,7 @@ public partial class HtmlCodeEditor : IAsyncDisposable
             _lastKnownValue = value;
             _format = DocumentFormat.Analyze(value);
             _fallbackText = DocumentFormat.ToTextarea(value);
-            await WarnIfMixedAsync();
+            await WarnIfMixedAsync(_format);
         }
         else if (!string.Equals(value, _paramValue, StringComparison.Ordinal))
         {
@@ -169,34 +179,75 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         }
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender || _disposed)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        try
-        {
-            _module = await JS.InvokeAsync<IJSObjectReference>("import", _lifetime.Token, EditorModule.Path);
-        }
-        catch (Exception ex) when (!_disposed)
-        {
-            await FailJsAsync(EditorErrorCodes.ModuleLoadFailed, ex);
-            return;
-        }
-        catch
-        {
-            return;
-        }
+        _initTask = InitializeJsAsync();
+        return _initTask;
+    }
 
-        if (_disposed)
-        {
-            await DisposeJsAsync();
-            return;
-        }
-
+    private async Task InitializeJsAsync()
+    {
         _selfRef = DotNetObjectReference.Create(this);
+        Exception? primaryFailure = null;
+        foreach (var (path, fallback) in new[] { (EditorModule.Path, false), (EditorModule.FallbackPath, true) })
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            try
+            {
+                _module = await JS.InvokeAsync<IJSObjectReference>("import", path);
+            }
+            catch (Exception ex) when (!_disposed)
+            {
+                primaryFailure ??= ex;
+                _logger.LogError(ex, "Importing {Module} failed.", path);
+                continue;
+            }
+
+            if (_disposed)
+            {
+                await DisposeJsAsync();
+                return;
+            }
+
+            if (await CreateInstanceAsync())
+            {
+                if (fallback)
+                {
+                    UsesFallbackModule = true;
+                    _loadFailed = true;
+                    await OnError.InvokeAsync(new EditorError(EditorErrorCodes.ModuleLoadFailed, primaryFailure?.Message ?? "The editor module could not be loaded.", primaryFailure));
+                    StateHasChanged();
+                }
+
+                return;
+            }
+
+            if (_disposed)
+            {
+                return;
+            }
+
+            await ReleaseModuleAsync();
+        }
+
+        if (!_disposed)
+        {
+            await FailJsAsync(EditorErrorCodes.ModuleLoadFailed, primaryFailure ?? new InvalidOperationException("The editor modules could not be loaded."));
+        }
+    }
+
+    private async Task<bool> CreateInstanceAsync()
+    {
+        var module = _module!;
         var seq = _writeSeq;
         var value = _lastKnownValue;
         var options = BuildOptions();
@@ -215,27 +266,33 @@ public partial class HtmlCodeEditor : IAsyncDisposable
             large ? null : value,
             seq);
 
+        IJSObjectReference? handle;
         try
         {
             using var stream = large ? new DotNetStreamReference(new MemoryStream(ValueTransport.Encode(value)), leaveOpen: false) : null;
-            _handle = await _module.InvokeAsync<IJSObjectReference>("create", _lifetime.Token, _root, _host, _textarea, _selfRef, create, stream);
+            handle = await module.InvokeAsync<IJSObjectReference?>("create", _instanceId, _root, _host, _textarea, _selfRef, create, stream);
         }
         catch (Exception ex) when (!_disposed)
         {
-            await FailJsAsync(EditorErrorCodes.EditorCreateFailed, ex);
-            return;
+            _logger.LogError(ex, "Creating the editor instance failed.");
+            return false;
         }
         catch
         {
-            return;
+            return false;
         }
 
-        if (_disposed)
+        if (_disposed || handle is null)
         {
-            await DisposeJsAsync();
-            return;
+            if (handle is not null)
+            {
+                await DisposeHandleAsync(handle);
+            }
+
+            return !_disposed && handle is not null;
         }
 
+        _handle = handle;
         _sentOptions = options;
         if (seq != _writeSeq)
         {
@@ -243,18 +300,47 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         }
 
         await PushPlaceholdersAsync();
+        return true;
+    }
+
+    private async Task<IJSObjectReference?> ReadyHandleAsync()
+    {
+        var init = _initTask;
+        if (init is not null && !init.IsCompleted)
+        {
+            try
+            {
+                await init;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Editor initialization failed.");
+            }
+        }
+
+        if (_disposed)
+        {
+            throw new ObjectDisposedException(nameof(HtmlCodeEditor));
+        }
+
+        return _handle;
     }
 
     public async Task<string> GetValueAsync()
     {
-        var handle = _handle;
-        if (handle is null)
+        if (_initTask is null && !_disposed)
         {
             return _lastKnownValue;
         }
 
+        var handle = await ReadyHandleAsync();
+        if (handle is null)
+        {
+            throw new InvalidOperationException("The editor JavaScript module is not available, so the current editor content cannot be read.");
+        }
+
         var info = await handle.InvokeAsync<ReadResult>("getInfo");
-        return info.Text ?? await PullAsync(handle);
+        return info.Text ?? await PullAsync(handle, "readCurrentStream");
     }
 
     public Task SetValueAsync(string value) => WriteExternalAsync(value ?? string.Empty, rerender: true);
@@ -266,9 +352,10 @@ public partial class HtmlCodeEditor : IAsyncDisposable
             return;
         }
 
-        if (_handle is not null)
+        var handle = _initTask is null ? null : await ReadyHandleAsync();
+        if (handle is not null)
         {
-            if (await _handle.InvokeAsync<bool>("insert", text))
+            if (await handle.InvokeAsync<bool>("insert", text))
             {
                 await FlushAsync();
             }
@@ -286,9 +373,10 @@ public partial class HtmlCodeEditor : IAsyncDisposable
 
     public async Task FocusAsync()
     {
-        if (_handle is not null)
+        var handle = _initTask is null ? null : await ReadyHandleAsync();
+        if (handle is not null)
         {
-            await _handle.InvokeVoidAsync("focus");
+            await handle.InvokeVoidAsync("focus");
         }
         else if (_jsUnavailable)
         {
@@ -305,12 +393,18 @@ public partial class HtmlCodeEditor : IAsyncDisposable
 
     public async Task FormatAsync()
     {
-        if (ReadOnly || _handle is null || _disposed)
+        if (ReadOnly || _disposed)
         {
             return;
         }
 
-        if (await _handle.InvokeAsync<bool>("format"))
+        var handle = _initTask is null ? null : await ReadyHandleAsync();
+        if (handle is null)
+        {
+            return;
+        }
+
+        if (await handle.InvokeAsync<bool>("format"))
         {
             await FlushAsync();
         }
@@ -318,21 +412,40 @@ public partial class HtmlCodeEditor : IAsyncDisposable
 
     public async Task FlushAsync()
     {
-        var handle = _handle;
-        if (handle is null || _disposed)
+        if (_disposed)
+        {
+            return;
+        }
+
+        var handle = _initTask is null ? null : await ReadyHandleAsync();
+        if (handle is null)
         {
             return;
         }
 
         var result = await handle.InvokeAsync<FlushResult>("flush", _reportedRev);
-        if (result.Changed)
+        if (!result.Changed)
         {
-            await ApplyReportedAsync(result.Seq, result.Rev, result.Text);
+            return;
+        }
+
+        if (await ApplyReportedAsync(handle, result.Seq, result.Rev, result.Text, result.SinceEditMs, throwOnFailure: true))
+        {
+            await handle.InvokeVoidAsync("acknowledge", result.Rev);
         }
     }
 
     [JSInvokable]
-    public Task OnChanged(long seq, long rev, string? text) => _disposed ? Task.CompletedTask : ApplyReportedAsync(seq, rev, text);
+    public async Task OnChanged(long seq, long rev, string? text, long sinceEditMs)
+    {
+        var handle = _handle;
+        if (_disposed || handle is null)
+        {
+            return;
+        }
+
+        await ApplyReportedAsync(handle, seq, rev, text, sinceEditMs, throwOnFailure: true);
+    }
 
     [JSInvokable]
     public Task OnReady()
@@ -361,7 +474,7 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task ApplyReportedAsync(long seq, long rev, string? text)
+    private async Task<bool> ApplyReportedAsync(IJSObjectReference handle, long seq, long rev, string? text, long sinceEditMs, bool throwOnFailure)
     {
         var reentrant = ReferenceEquals(Dispatching.Value, this);
         if (!reentrant)
@@ -373,38 +486,38 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         {
             if (_disposed || seq != _writeSeq || rev <= _reportedRev)
             {
-                return;
+                return true;
             }
 
             if (text is null)
             {
-                var handle = _handle;
-                if (handle is null)
-                {
-                    return;
-                }
-
                 try
                 {
-                    text = await PullAsync(handle);
+                    text = await PullAsync(handle, "readStream", rev);
                 }
-                catch (Exception ex) when (ex is not JSDisconnectedException && !_disposed)
+                catch (Exception ex) when (!_disposed)
                 {
-                    _logger.LogError(ex, "Reading the editor value failed.");
+                    _logger.LogError(ex, "Reading revision {Rev} of the editor value failed.", rev);
                     await OnError.InvokeAsync(new EditorError(EditorErrorCodes.ValueSyncFailed, ex.Message, ex));
-                    return;
+                    if (throwOnFailure)
+                    {
+                        throw;
+                    }
+
+                    return false;
                 }
 
                 if (_disposed || seq != _writeSeq || rev <= _reportedRev)
                 {
-                    return;
+                    return true;
                 }
             }
 
             _reportedRev = rev;
+            LastEditUtc = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Math.Max(0, sinceEditMs));
             if (string.Equals(text, _lastKnownValue, StringComparison.Ordinal))
             {
-                return;
+                return true;
             }
 
             _lastKnownValue = text;
@@ -418,6 +531,8 @@ public partial class HtmlCodeEditor : IAsyncDisposable
             {
                 Dispatching.Value = previous;
             }
+
+            return true;
         }
         finally
         {
@@ -428,9 +543,9 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         }
     }
 
-    private async Task<string> PullAsync(IJSObjectReference handle)
+    private async Task<string> PullAsync(IJSObjectReference handle, string method, params object?[] args)
     {
-        var streamRef = await handle.InvokeAsync<IJSStreamReference>("readStream");
+        var streamRef = await handle.InvokeAsync<IJSStreamReference>(method, args);
         await using (streamRef.ConfigureAwait(true))
         {
             await using var stream = await streamRef.OpenReadStreamAsync(_options.MaxValueBytes);
@@ -447,10 +562,10 @@ public partial class HtmlCodeEditor : IAsyncDisposable
             return;
         }
 
+        var seq = ++_writeSeq;
+        var format = DocumentFormat.Analyze(value);
         _lastKnownValue = value;
-        _writeSeq++;
-        _format = DocumentFormat.Analyze(value);
-        await WarnIfMixedAsync();
+        _format = format;
 
         if (_handle is null)
         {
@@ -459,17 +574,22 @@ public partial class HtmlCodeEditor : IAsyncDisposable
             {
                 StateHasChanged();
             }
-
-            return;
+        }
+        else
+        {
+            await JsWriteAsync(seq, value);
         }
 
-        await JsWriteAsync(_writeSeq, value);
+        if (seq == _writeSeq)
+        {
+            await WarnIfMixedAsync(format);
+        }
     }
 
     private async Task JsWriteAsync(long seq, string value)
     {
         var handle = _handle;
-        if (handle is null)
+        if (handle is null || seq != _writeSeq)
         {
             return;
         }
@@ -485,15 +605,15 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         }
     }
 
-    private async Task WarnIfMixedAsync()
+    private async Task WarnIfMixedAsync(DocumentFormat format)
     {
-        if (!_format.Mixed)
+        if (!format.Mixed)
         {
             return;
         }
 
-        var message = string.Format(System.Globalization.CultureInfo.InvariantCulture, T.MixedLineEndingsWarning, _format.EolName);
-        _logger.LogWarning("Mixed line endings detected; the editor uses {Eol}.", _format.EolName);
+        var message = string.Format(System.Globalization.CultureInfo.InvariantCulture, T.MixedLineEndingsWarning, format.EolName);
+        _logger.LogWarning("Mixed line endings detected; the editor uses {Eol}.", format.EolName);
         await OnWarning.InvokeAsync(new EditorWarning(EditorWarningCodes.MixedLineEndings, message));
     }
 
@@ -531,6 +651,7 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         }
 
         _lastKnownValue = restored;
+        LastEditUtc = DateTimeOffset.UtcNow;
         await ValueChanged.InvokeAsync(restored);
     }
 
@@ -581,35 +702,88 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         {
             if (!ReferenceEquals(Placeholders, _placeholdersParam) || !_placeholdersResolved)
             {
+                _placeholderGeneration++;
+                CancelPlaceholderLoad();
                 _placeholdersParam = Placeholders;
                 _effectivePlaceholders = Placeholders.ToList();
                 _placeholdersResolved = true;
+                _placeholderConfig = BuildPlaceholderConfig();
             }
-        }
-        else if (_placeholdersParam is not null || !_placeholdersResolved)
-        {
-            _placeholdersParam = null;
-            _placeholdersResolved = true;
-            var provider = Services.GetService<IPlaceholderProvider>();
-            _effectivePlaceholders = null;
-            if (provider is not null)
-            {
-                try
-                {
-                    _effectivePlaceholders = await provider.GetPlaceholdersAsync(_lifetime.Token);
-                }
-                catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Loading placeholders from {Provider} failed.", provider.GetType().Name);
-                }
-            }
+
+            return;
         }
 
+        if (_placeholdersResolved && _placeholdersParam is null)
+        {
+            return;
+        }
+
+        var generation = ++_placeholderGeneration;
+        CancelPlaceholderLoad();
+        _placeholdersParam = null;
+        _placeholdersResolved = true;
+        _effectivePlaceholders = null;
+        _placeholderConfig = null;
+        var provider = Services.GetService<IPlaceholderProvider>();
+        if (provider is null)
+        {
+            return;
+        }
+
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _placeholderCts = cts;
+        IReadOnlyList<PlaceholderInfo>? loaded = null;
+        try
+        {
+            loaded = await provider.GetPlaceholdersAsync(cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Loading placeholders from {Provider} failed.", provider.GetType().Name);
+        }
+        finally
+        {
+            if (ReferenceEquals(_placeholderCts, cts))
+            {
+                _placeholderCts = null;
+            }
+
+            cts.Dispose();
+        }
+
+        if (generation != _placeholderGeneration || _disposed)
+        {
+            return;
+        }
+
+        _effectivePlaceholders = loaded;
         _placeholderConfig = BuildPlaceholderConfig();
+        if (_handle is not null)
+        {
+            await PushPlaceholdersAsync();
+        }
+    }
+
+    private void CancelPlaceholderLoad()
+    {
+        var cts = _placeholderCts;
+        _placeholderCts = null;
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private PlaceholderJsConfig? BuildPlaceholderConfig()
@@ -668,6 +842,7 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         }
 
         _disposed = true;
+        CancelPlaceholderLoad();
         try
         {
             _lifetime.Cancel();
@@ -688,38 +863,63 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         var handle = _handle;
         var module = _module;
         _handle = null;
-        _module = null;
-        if (handle is not null)
-        {
-            try
-            {
-                await handle.InvokeVoidAsync("dispose");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Disposing the editor instance failed.");
-            }
-
-            try
-            {
-                await handle.DisposeAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Releasing the editor instance reference failed.");
-            }
-        }
-
         if (module is not null)
         {
             try
             {
-                await module.DisposeAsync();
+                await module.InvokeVoidAsync("disposeInstance", _instanceId);
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Releasing the editor module reference failed.");
+                _logger.LogDebug(ex, "Disposing the editor instance by id failed.");
             }
+        }
+
+        if (handle is not null)
+        {
+            await DisposeHandleAsync(handle);
+        }
+
+        await ReleaseModuleAsync();
+    }
+
+    private async Task DisposeHandleAsync(IJSObjectReference handle)
+    {
+        try
+        {
+            await handle.InvokeVoidAsync("dispose");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Disposing the editor instance failed.");
+        }
+
+        try
+        {
+            await handle.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Releasing the editor instance reference failed.");
+        }
+    }
+
+    private async Task ReleaseModuleAsync()
+    {
+        var module = _module;
+        _module = null;
+        if (module is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await module.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Releasing the editor module reference failed.");
         }
     }
 }

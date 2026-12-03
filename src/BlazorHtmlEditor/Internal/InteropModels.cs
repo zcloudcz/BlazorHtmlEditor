@@ -3,6 +3,7 @@ namespace BlazorHtmlEditor.Internal;
 internal static class EditorModule
 {
     public const string Path = "./_content/BlazorHtmlEditor/js/editor.js";
+    public const string FallbackPath = "./_content/BlazorHtmlEditor/js/fallback.js";
     public const string StylesheetPath = "_content/BlazorHtmlEditor/css/blazorhtmleditor.css";
 }
 
@@ -41,6 +42,8 @@ internal sealed record PlaceholderJsConfig(PlaceholderJsSyntax Syntax, IReadOnly
 internal sealed class ReadResult
 {
     public string? Text { get; set; }
+
+    public long SinceEditMs { get; set; }
 }
 
 internal sealed class FlushResult
@@ -52,4 +55,6 @@ internal sealed class FlushResult
     public bool Changed { get; set; }
 
     public string? Text { get; set; }
+
+    public long SinceEditMs { get; set; }
 }

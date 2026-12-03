@@ -81,7 +81,7 @@ public class HtmlCodeEditorTests : EditorContext
         var parent = new Parent { Value = "<p>a</p>" };
         var cut = RenderBound(parent);
 
-        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 1, "<p>ab</p>"));
+        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 1, "<p>ab</p>", 0));
         parent.Changes.ShouldBe(new[] { "<p>ab</p>" });
 
         SetValueParam(cut, parent.Value);
@@ -96,7 +96,7 @@ public class HtmlCodeEditorTests : EditorContext
     {
         var cut = Render<HtmlCodeEditor>(p => p.Add(x => x.Value, "<p>given</p>"));
 
-        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 1, "<p>given and typed</p>"));
+        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 1, "<p>given and typed</p>", 0));
         SetValueParam(cut, "<p>given</p>");
 
         HandleCalls("setValue").ShouldBeEmpty();
@@ -124,10 +124,10 @@ public class HtmlCodeEditorTests : EditorContext
         var cut = RenderBound(parent);
 
         SetValueParam(cut, "<p>external</p>");
-        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 1, "<p>a typed before the write</p>"));
+        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 1, "<p>a typed before the write</p>", 0));
 
         parent.Changes.ShouldBeEmpty();
-        await cut.InvokeAsync(() => cut.Instance.OnChanged(1, 2, "<p>external!</p>"));
+        await cut.InvokeAsync(() => cut.Instance.OnChanged(1, 2, "<p>external!</p>", 0));
         parent.Changes.ShouldBe(new[] { "<p>external!</p>" });
     }
 
@@ -137,8 +137,8 @@ public class HtmlCodeEditorTests : EditorContext
         var parent = new Parent { Value = "a" };
         var cut = RenderBound(parent);
 
-        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 3, "abc"));
-        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 2, "ab"));
+        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 3, "abc", 0));
+        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 2, "ab", 0));
 
         parent.Changes.ShouldBe(new[] { "abc" });
     }
@@ -177,7 +177,7 @@ public class HtmlCodeEditorTests : EditorContext
         parent.Changes.ShouldBe(new[] { "<p>flushed</p>" });
         HandleCalls("flush").Single().Arguments[0].ShouldBe(0L);
 
-        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 4, "<p>flushed</p>"));
+        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 4, "<p>flushed</p>", 0));
         parent.Changes.Count.ShouldBe(1);
     }
 
@@ -219,7 +219,7 @@ public class HtmlCodeEditorTests : EditorContext
 
         var create = ModuleCalls("create").Single();
         CreateOptions(create).Value.ShouldBeNull();
-        create.Arguments[5].ShouldBeOfType<DotNetStreamReference>();
+        create.Arguments[6].ShouldBeOfType<DotNetStreamReference>();
 
         SetValueParam(cut, large + "y");
         HandleCalls("setValueStream").Single().Arguments[1].ShouldBeOfType<DotNetStreamReference>();
@@ -234,7 +234,7 @@ public class HtmlCodeEditorTests : EditorContext
         var parent = new Parent { Value = "a" };
         var cut = RenderBound(parent);
 
-        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 1, null));
+        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 1, null, 0));
 
         parent.Changes.ShouldHaveSingleItem().ShouldBe(large);
     }
@@ -268,7 +268,7 @@ public class HtmlCodeEditorTests : EditorContext
         await cut.Find("textarea.bhe-fallback").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "<p>ab</p>" });
 
         changes.ShouldBe(new[] { "<p>ab</p>" });
-        (await cut.InvokeAsync(() => cut.Instance.GetValueAsync())).ShouldBe("<p>ab</p>");
+        await Should.ThrowAsync<InvalidOperationException>(() => cut.InvokeAsync(() => cut.Instance.GetValueAsync()));
     }
 
     [Fact]
@@ -298,7 +298,7 @@ public class HtmlCodeEditorTests : EditorContext
 
         cut.Find("textarea").HasAttribute("readonly").ShouldBeTrue();
         cut.Markup.ShouldContain(HtmlEditorTexts.Default.MixedLineEndingsReadOnly);
-        (await cut.InvokeAsync(() => cut.Instance.GetValueAsync())).ShouldBe("a\r\nb\nc\n");
+        await Should.ThrowAsync<InvalidOperationException>(() => cut.InvokeAsync(() => cut.Instance.GetValueAsync()));
     }
 
     [Fact]
@@ -361,7 +361,7 @@ public class HtmlCodeEditorTests : EditorContext
         await cut.Instance.DisposeAsync();
 
         HandleCalls("dispose").Count.ShouldBe(1);
-        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 1, "late"));
+        await cut.InvokeAsync(() => cut.Instance.OnChanged(0, 1, "late", 0));
     }
 
     [Fact]
@@ -380,6 +380,7 @@ public class HtmlCodeEditorTests : EditorContext
 
         await late.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         late.Calls.ShouldContain("dispose");
+        module.Calls.ShouldContain("disposeInstance");
     }
 
     [Fact]

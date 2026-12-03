@@ -17,6 +17,17 @@
     private int _cycles;
     private string _value = "<p>{{Customer.Name}} {{Unknown}}</p>";
 
+    [SupplyParameterFromQuery]
+    public bool? Large { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (Large == true)
+        {
+            _value = Samples.Large(100_000);
+        }
+    }
+
     private async Task ShowHideAsync()
     {
         _show = true;
