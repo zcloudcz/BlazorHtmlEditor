@@ -33,6 +33,8 @@ public sealed class AppHosts : IAsyncLifetime
 
     public string WasmPublishDir { get; } = Path.Combine(Path.GetTempPath(), "bhe-playwright-wasm-" + Environment.ProcessId);
 
+    public string ServerPublishDir { get; } = Path.Combine(Path.GetTempPath(), "bhe-playwright-server-" + Environment.ProcessId);
+
     public IPlaywright Playwright { get; private set; } = default!;
 
     public IBrowser Browser { get; private set; } = default!;
@@ -53,9 +55,9 @@ public sealed class AppHosts : IAsyncLifetime
     public async Task InitializeAsync()
     {
         Assertions.SetDefaultExpectTimeout(20000);
-        var publish = PublishWasmAsync();
-        var server = StartServerAsync();
-        await Task.WhenAll(publish, server);
+        await PublishAsync(Path.Combine("samples", "Demo.Server", "Demo.Server.csproj"), ServerPublishDir, compress: true);
+        await PublishAsync(Path.Combine("samples", "Demo.Wasm", "Demo.Wasm.csproj"), WasmPublishDir, compress: false);
+        await StartServerAsync();
         await StartWasmHostAsync();
         Playwright = await Microsoft.Playwright.Playwright.CreateAsync();
         Browser = await Playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
@@ -80,12 +82,18 @@ public sealed class AppHosts : IAsyncLifetime
             await _server.WaitForExitAsync();
         }
 
-        try
+        foreach (var dir in new[] { WasmPublishDir, ServerPublishDir })
         {
-            Directory.Delete(WasmPublishDir, recursive: true);
-        }
-        catch (IOException)
-        {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
         }
     }
 
@@ -107,7 +115,7 @@ public sealed class AppHosts : IAsyncLifetime
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    private async Task PublishWasmAsync()
+    private static async Task PublishAsync(string project, string output, bool compress)
     {
         var psi = new ProcessStartInfo("dotnet")
         {
@@ -115,18 +123,18 @@ public sealed class AppHosts : IAsyncLifetime
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        foreach (var arg in new[] { "publish", Path.Combine("samples", "Demo.Wasm", "Demo.Wasm.csproj"), "-c", "Release", "-o", WasmPublishDir, "-p:CompressionEnabled=false", "--nologo" })
+        foreach (var arg in new[] { "publish", project, "-c", Configuration, "-o", output, "--no-restore", "-p:CompressionEnabled=" + (compress ? "true" : "false"), "--nologo" })
         {
             psi.ArgumentList.Add(arg);
         }
 
         using var process = Process.Start(psi)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
         if (process.ExitCode != 0)
         {
-            throw new InvalidOperationException("Publishing Demo.Wasm failed:\n" + await output + await error);
+            throw new InvalidOperationException($"Publishing {project} failed:\n" + await stdout + await stderr);
         }
     }
 
@@ -136,16 +144,16 @@ public sealed class AppHosts : IAsyncLifetime
         ServerUrl = $"http://127.0.0.1:{port}";
         var psi = new ProcessStartInfo("dotnet")
         {
-            WorkingDirectory = Path.Combine(RepoRoot, "samples", "Demo.Server"),
+            WorkingDirectory = ServerPublishDir,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        foreach (var arg in new[] { "run", "--no-build", "--no-launch-profile", "-c", Configuration, "--project", "Demo.Server.csproj", "--urls", ServerUrl })
+        foreach (var arg in new[] { Path.Combine(ServerPublishDir, "Demo.Server.dll"), "--urls", ServerUrl })
         {
             psi.ArgumentList.Add(arg);
         }
 
-        psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+        psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         psi.Environment["Logging__LogLevel__Default"] = "Warning";
         _server = Process.Start(psi)!;
         _server.OutputDataReceived += (_, e) => Append(e.Data);
