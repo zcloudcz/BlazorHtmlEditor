@@ -19,8 +19,9 @@ public class ReviewTwoBrowserTests : EditorPageTest
         await page.Locator("#apply-preview").ClickAsync();
         var iframe = page.Locator("iframe.bhe-preview-iframe");
         await page.WaitForFunctionAsync("s => document.querySelector('iframe.bhe-preview-iframe').srcdoc.includes(s)", readySelector);
+        await page.WaitForFunctionAsync("s => document.querySelector('iframe.bhe-preview-iframe').srcdoc.includes(s)", readySelector);
         var frame = page.Frames.First(f => f.Url == "about:srcdoc");
-        await frame.WaitForLoadStateAsync(LoadState.Load);
+        await frame.WaitForFunctionAsync("m => document.readyState === 'complete' && document.documentElement.outerHTML.includes(m)", readySelector);
         return await iframe.EvaluateAsync<string>("f => f.srcdoc");
     }
 

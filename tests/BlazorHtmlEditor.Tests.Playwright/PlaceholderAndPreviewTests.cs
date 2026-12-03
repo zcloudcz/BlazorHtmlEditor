@@ -139,7 +139,7 @@ public class PlaceholderAndPreviewTests : EditorPageTest
         var frame = page.FrameLocator("iframe.bhe-preview-iframe");
         await Expect(frame.Locator("#ok")).ToHaveTextAsync("Visible text");
         var srcdocFrame = page.Frames.First(f => f.Url == "about:srcdoc");
-        await srcdocFrame.WaitForLoadStateAsync(LoadState.Load);
+        await srcdocFrame.WaitForFunctionAsync("() => document.readyState === 'complete' && !!document.getElementById('ok')");
     }
 
     [Theory]
