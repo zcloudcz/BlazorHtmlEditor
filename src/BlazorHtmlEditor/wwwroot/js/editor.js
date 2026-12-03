@@ -15,6 +15,7 @@ const completionProviders = new Map();
 
 let monacoInstance = null;
 let monacoPromise = null;
+let ownAmd = null;
 let themeMode = 'vs';
 let themeQuery = null;
 let themeListener = null;
@@ -184,17 +185,23 @@ async function loadMonacoCore(baseUrl) {
   const vs = base + 'vs';
   const previousRequire = Object.getOwnPropertyDescriptor(globalThis, 'require');
   const previousDefine = Object.getOwnPropertyDescriptor(globalThis, 'define');
-  const foreignMonacoLoader = typeof globalThis.AMDLoader !== 'undefined';
+  const foreignMonacoLoader = !ownAmd && typeof globalThis.AMDLoader !== 'undefined';
   try {
-    if (!foreignMonacoLoader) {
+    if (ownAmd) {
+      globalThis.require = ownAmd.require;
+      globalThis.define = ownAmd.define;
+    } else if (!foreignMonacoLoader) {
+      clearGlobal('require');
+      clearGlobal('define');
       await injectScript(`${vs}/loader.js`);
+      if (typeof globalThis.require === 'function' && typeof globalThis.define === 'function') {
+        ownAmd = { require: globalThis.require, define: globalThis.define };
+        ownAmd.require.config({ paths: { vs } });
+      }
     }
     const amdRequire = globalThis.require;
     if (typeof amdRequire !== 'function' || typeof amdRequire.config !== 'function') {
       throw new Error('The Monaco AMD loader did not initialize.');
-    }
-    if (!foreignMonacoLoader) {
-      amdRequire.config({ paths: { vs } });
     }
     const modules = ['vs/editor/editor.main', ...(foreignMonacoLoader ? [] : monacoManifest.preload)];
     await new Promise((resolve, reject) => amdRequire(modules, resolve, reject));
@@ -212,15 +219,25 @@ async function loadMonacoCore(baseUrl) {
   return m;
 }
 
-function restoreGlobal(name, descriptor) {
-  if (descriptor) {
-    Object.defineProperty(globalThis, name, descriptor);
-  } else {
-    try {
-      delete globalThis[name];
-    } catch {
-      globalThis[name] = undefined;
+function clearGlobal(name) {
+  try {
+    if (delete globalThis[name]) {
+      return;
     }
+  } catch {
+  }
+  globalThis[name] = undefined;
+}
+
+function restoreGlobal(name, descriptor) {
+  if (!descriptor) {
+    clearGlobal(name);
+    return;
+  }
+  try {
+    Object.defineProperty(globalThis, name, descriptor);
+  } catch {
+    globalThis[name] = descriptor.get ? descriptor.get.call(globalThis) : descriptor.value;
   }
 }
 

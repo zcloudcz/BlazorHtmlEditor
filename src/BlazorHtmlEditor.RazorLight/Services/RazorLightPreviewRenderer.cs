@@ -29,7 +29,8 @@ public sealed class RazorLightPreviewRenderer<TModel> : ITemplatePreviewRenderer
 
         try
         {
-            var html = await _engine.CompileRenderStringAsync(RazorLightEngines.TemplateKey(template), template, _modelFactory());
+            var model = _modelFactory();
+            var html = await Task.Run(() => _engine.CompileRenderStringAsync(RazorLightEngines.TemplateKey(template), template, model), ct);
             ct.ThrowIfCancellationRequested();
             return PreviewResult.FromHtml(html);
         }

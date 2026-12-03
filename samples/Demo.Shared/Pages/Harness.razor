@@ -92,7 +92,14 @@
         }
     }
 
-    protected override void OnAfterRender(bool firstRender) => _renders++;
+    protected override void OnAfterRender(bool firstRender)
+    {
+        _renders++;
+        if (firstRender && Panel == true)
+        {
+            StateHasChanged();
+        }
+    }
 
     private void OnValueChanged(string value)
     {
