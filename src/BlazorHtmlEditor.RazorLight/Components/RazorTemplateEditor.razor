@@ -1,0 +1,18 @@
+@namespace BlazorHtmlEditor.Components
+@typeparam TModel where TModel : class, new()
+
+<TemplateEditor @ref="_editor"
+                Title="@Title"
+                Value="@_content"
+                ValueChanged="OnChangedAsync"
+                Language="razor"
+                PlaceholderSyntax="PlaceholderSyntax.Razor"
+                Placeholders="@_placeholders"
+                ShowPlaceholderPanel="@ShowPropertiesPanel"
+                ShowSaveButton="@ShowSaveButton"
+                OnSave="OnSaveAsync"
+                PreviewRenderer="@_renderer"
+                AutoRefreshPreview="@_autoRefresh"
+                InitialPane="@(DefaultTab == EditorTab.Preview ? TemplateEditorPane.Preview : TemplateEditorPane.Code)"
+                Height="@Height"
+                Texts="@Texts" />

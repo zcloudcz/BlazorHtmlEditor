@@ -1,0 +1,41 @@
+@namespace BlazorHtmlEditor.Components
+
+<link rel="stylesheet" href="@BlazorHtmlEditor.Internal.EditorModule.StylesheetPath" />
+<section class="bhe-panel" aria-label="@T.PlaceholdersTitle">
+    <h4 class="bhe-panel-title">@T.PlaceholdersTitle</h4>
+    <input type="search"
+           class="bhe-panel-search"
+           placeholder="@T.PlaceholderSearch"
+           aria-label="@T.PlaceholderSearch"
+           @bind="_search"
+           @bind:event="oninput" />
+    <div class="bhe-panel-list">
+        @{
+            var groups = Groups();
+        }
+        @if (groups.Count == 0)
+        {
+            <div class="bhe-panel-empty">@T.NoPlaceholders</div>
+        }
+        @foreach (var group in groups)
+        {
+            <div class="bhe-panel-group" role="group" aria-label="@group.Label">
+                <div class="bhe-panel-group-title">@group.Label</div>
+                @foreach (var item in group.Items)
+                {
+                    <button type="button"
+                            class="bhe-panel-item"
+                            title="@(item.Example ?? item.Description)"
+                            data-key="@item.Key"
+                            @onclick="() => InsertAsync(item)">
+                        <span class="bhe-panel-key">@EffectiveSyntax.Format(item.Key)</span>
+                        @if (!string.IsNullOrEmpty(item.Description))
+                        {
+                            <span class="bhe-panel-desc">@item.Description</span>
+                        }
+                    </button>
+                }
+            </div>
+        }
+    </div>
+</section>

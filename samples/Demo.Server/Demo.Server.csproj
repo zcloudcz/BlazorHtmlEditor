@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Demo.Server</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BlazorHtmlEditor.RazorLight\BlazorHtmlEditor.RazorLight.csproj" />
+    <ProjectReference Include="..\Demo.Shared\Demo.Shared.csproj" />
+  </ItemGroup>
+
+  <Import Project="..\..\src\BlazorHtmlEditor.RazorLight\buildTransitive\BlazorHtmlEditor.RazorLight.props" />
+
+</Project>

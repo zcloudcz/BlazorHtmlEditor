@@ -1,0 +1,19 @@
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.demo-nav {
+  display: flex;
+  gap: 16px;
+  padding: 10px 16px;
+  background: #24292f;
+}
+
+.demo-nav a {
+  color: #ffffff;
+}
+
+.demo-main {
+  padding: 16px;
+}

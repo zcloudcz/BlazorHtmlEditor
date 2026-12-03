@@ -1,0 +1,70 @@
+@namespace BlazorHtmlEditor.Components
+
+<link rel="stylesheet" href="@BlazorHtmlEditor.Internal.EditorModule.StylesheetPath" />
+<div class="bhe-template-editor @(_pane == TemplateEditorPane.Preview ? "bhe-pane-preview" : "bhe-pane-code")" style="height:@Height">
+    <div class="bhe-te-toolbar">
+        @if (!string.IsNullOrEmpty(Title))
+        {
+            <h3 class="bhe-te-title">@Title</h3>
+        }
+        @if (HasPreview)
+        {
+            <div class="bhe-te-group bhe-te-switch" role="tablist" aria-label="@T.ViewSwitch">
+                <button type="button" role="tab" class="bhe-te-button bhe-te-tab-code" aria-selected="@(_pane == TemplateEditorPane.Code ? "true" : "false")" @onclick="() => SelectPane(TemplateEditorPane.Code)">@T.CodeTab</button>
+                <button type="button" role="tab" class="bhe-te-button bhe-te-tab-preview" aria-selected="@(_pane == TemplateEditorPane.Preview ? "true" : "false")" @onclick="() => SelectPane(TemplateEditorPane.Preview)">@T.PreviewTab</button>
+            </div>
+            <div class="bhe-te-group bhe-te-devices" role="group" aria-label="@T.PreviewWidth">
+                <button type="button" class="bhe-te-button bhe-te-desktop" aria-pressed="@(_device == PreviewDevice.Desktop ? "true" : "false")" @onclick="() => SelectDevice(PreviewDevice.Desktop)">@T.DesktopWidth</button>
+                <button type="button" class="bhe-te-button bhe-te-phone" aria-pressed="@(_device == PreviewDevice.Phone ? "true" : "false")" @onclick="() => SelectDevice(PreviewDevice.Phone)">@T.PhoneWidth</button>
+            </div>
+            <button type="button" class="bhe-te-button bhe-te-refresh" @onclick="RefreshPreviewAsync">@T.RefreshPreview</button>
+        }
+        @if (ShowSaveButton)
+        {
+            <button type="button" class="bhe-te-button bhe-te-primary bhe-te-save" @onclick="SaveAsync">@T.Save</button>
+        }
+    </div>
+    <div class="bhe-te-body">
+        <div class="bhe-te-code">
+            <div class="bhe-te-editor">
+                <HtmlCodeEditor @ref="_editor"
+                                Value="@_value"
+                                ValueChanged="OnEditorChangedAsync"
+                                Language="@Language"
+                                ReadOnly="@ReadOnly"
+                                Height="100%"
+                                Placeholders="@Placeholders"
+                                PlaceholderSyntax="@PlaceholderSyntax"
+                                DebounceMs="@DebounceMs"
+                                AriaLabel="@AriaLabel"
+                                Texts="@Texts"
+                                OnError="@OnError"
+                                OnWarning="@OnWarning" />
+            </div>
+            @if (ShowPlaceholderPanel)
+            {
+                <div class="bhe-te-sidebar">
+                    <PlaceholderPanel Editor="@_editor"
+                                      Placeholders="@Placeholders"
+                                      Syntax="@PlaceholderSyntax"
+                                      Texts="@Texts" />
+                </div>
+            }
+        </div>
+        @if (HasPreview)
+        {
+            <div class="bhe-te-preview">
+                @if (_previewErrors.Count > 0)
+                {
+                    <ul class="bhe-te-errors" role="alert" aria-label="@T.PreviewErrors">
+                        @foreach (var error in _previewErrors)
+                        {
+                            <li>@error</li>
+                        }
+                    </ul>
+                }
+                <PreviewFrame Html="@_previewHtml" Device="@_device" Texts="@Texts" />
+            </div>
+        }
+    </div>
+</div>

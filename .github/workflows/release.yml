@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Version from tag
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: Build
+        run: dotnet build BlazorHtmlEditor.sln -c Release -p:BheVersion=$VERSION
+      - name: Unit and component tests
+        run: dotnet test tests/BlazorHtmlEditor.Tests -c Release --no-build
+      - name: Pack
+        run: |
+          dotnet pack src/BlazorHtmlEditor -c Release --no-build -p:BheVersion=$VERSION -o artifacts/packages
+          dotnet pack src/BlazorHtmlEditor.RazorLight -c Release --no-build -p:BheVersion=$VERSION -o artifacts/packages
+      - name: Consumer check (P2)
+        run: |
+          bash eng/consumer-check.sh net8.0 artifacts/packages
+          bash eng/consumer-check.sh net10.0 artifacts/packages
+      - name: Push to NuGet
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: dotnet nuget push "artifacts/packages/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate

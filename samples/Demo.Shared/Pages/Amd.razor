@@ -1,0 +1,26 @@
+@page "/amd"
+@inject IJSRuntime JS
+
+<h1>Page with another AMD loader</h1>
+
+<span id="amd-installed">@_installed</span>
+@if (_installed)
+{
+    <HtmlCodeEditor @bind-Value="_value" Height="200px" DebounceMs="100" />
+    <pre id="bound-json">@Samples.ToJson(_value)</pre>
+}
+
+@code {
+    private bool _installed;
+    private string _value = "<p>AMD</p>";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Demo.Shared/fake-amd.js");
+            _installed = await module.InvokeAsync<bool>("install");
+            StateHasChanged();
+        }
+    }
+}

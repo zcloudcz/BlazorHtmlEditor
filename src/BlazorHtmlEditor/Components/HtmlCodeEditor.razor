@@ -1,0 +1,32 @@
+@namespace BlazorHtmlEditor.Components
+
+<link rel="stylesheet" href="@BlazorHtmlEditor.Internal.EditorModule.StylesheetPath" />
+<div class="@WrapClass">
+    <div class="bhe-editor" style="@RootStyle" @ref="_root">
+        @if (!_ready)
+        {
+            <textarea class="bhe-fallback"
+                      @ref="_textarea"
+                      value="@_fallbackText"
+                      aria-label="@EffectiveAriaLabel"
+                      spellcheck="false"
+                      autocomplete="off"
+                      wrap="@(WordWrap ? "soft" : "off")"
+                      readonly="@FallbackReadOnly"></textarea>
+        }
+        <div class="bhe-host" @ref="_host"></div>
+    </div>
+    @if (_jsUnavailable)
+    {
+        <div class="bhe-notice bhe-error" role="alert">@T.EditorUnavailable</div>
+    }
+    else if (_loadFailed)
+    {
+        <div class="bhe-notice" role="status">@T.EditorLoadFailed</div>
+    }
+    @if (!_ready && _format.Mixed)
+    {
+        <div class="bhe-notice" role="status">@T.MixedLineEndingsReadOnly</div>
+    }
+    <div class="bhe-hint">@T.TabFocusHint</div>
+</div>

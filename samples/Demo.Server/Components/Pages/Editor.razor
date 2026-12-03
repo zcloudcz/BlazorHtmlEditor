@@ -1,0 +1,47 @@
+@page "/razor"
+@inject IHostEnvironment Environment
+@inject IConfiguration Configuration
+
+<PageTitle>Razor template editor</PageTitle>
+
+@if (!DemoAccess.RazorEnabled(Environment, Configuration))
+{
+    <p id="razor-disabled">The Razor demo compiles C# typed into the browser. It is enabled only when ASPNETCORE_ENVIRONMENT=Development or BHE_DEMO_ALLOW_REMOTE=1.</p>
+    return;
+}
+
+<div style="height: 80vh">
+    <RazorTemplateEditor TModel="SampleModel"
+                         Title="Customer template"
+                         InitialContent="@InitialTemplate"
+                         OnContentChanged="v => _current = v"
+                         OnSave="v => { _current = v; _saved++; }" />
+</div>
+<p>Saved <span id="saved-count">@_saved</span> times.</p>
+
+@code {
+    private string _current = string.Empty;
+    private int _saved;
+
+    private const string InitialTemplate = @"@model Demo.Server.Models.SampleModel
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .label { font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>Customer information</h1>
+    <p><span class=""label"">Name:</span> @Model.FirstName @Model.LastName</p>
+    <p><span class=""label"">E-mail:</span> @Model.Email</p>
+    <p><span class=""label"">Balance:</span> @Model.AccountBalance</p>
+    @if (Model.IsActive)
+    {
+        <p>Active customer</p>
+    }
+</body>
+</html>
+";
+}

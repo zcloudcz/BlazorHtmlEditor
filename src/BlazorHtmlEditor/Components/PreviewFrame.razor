@@ -1,0 +1,11 @@
+@namespace BlazorHtmlEditor.Components
+
+<link rel="stylesheet" href="@BlazorHtmlEditor.Internal.EditorModule.StylesheetPath" />
+<div class="bhe-preview-frame" data-device="@(Device == PreviewDevice.Phone ? "phone" : "desktop")">
+    <iframe @ref="_iframe"
+            class="bhe-preview-iframe"
+            sandbox=""
+            referrerpolicy="no-referrer"
+            title="@(Title ?? T.PreviewTitle)"
+            style="width:@(WidthPx)px"></iframe>
+</div>
