@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <RootNamespace>BlazorHtmlEditor</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>BlazorHtmlEditor.RazorLight</PackageId>
+    <Version>$(BheVersion)</Version>
+    <Description>RazorLight integration for BlazorHtmlEditor: Razor template preview rendering, model based placeholders and the 1.x RazorTemplateEditor&lt;TModel&gt;. Server side / desktop only (not for Blazor WebAssembly).</Description>
+    <PackageTags>blazor;razor;razorlight;editor;monaco;template;email</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BlazorHtmlEditor\BlazorHtmlEditor.csproj" />
+    <PackageReference Include="RazorLight" Version="2.3.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BlazorHtmlEditor.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="buildTransitive\BlazorHtmlEditor.RazorLight.props" Pack="true" PackagePath="buildTransitive\BlazorHtmlEditor.RazorLight.props" />
+    <None Include="buildTransitive\BlazorHtmlEditor.RazorLight.props" Pack="true" PackagePath="build\BlazorHtmlEditor.RazorLight.props" />
+  </ItemGroup>
+
+</Project>
