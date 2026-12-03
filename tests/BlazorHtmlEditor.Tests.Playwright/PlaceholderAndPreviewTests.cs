@@ -188,7 +188,7 @@ public class PlaceholderAndPreviewTests : EditorPageTest
         srcdoc.ShouldNotContain("<iframe");
         srcdoc.ShouldContain("before head");
         srcdoc.ShouldContain("id=\"kept\" src=\"data:image/gif;base64,R0lGODlhAQABAAAAACw=\"");
-        srcdoc.ShouldNotContain("srcset");
+        srcdoc.ShouldContain("srcset=\"data:image/gif;base64,R0lGODlhAQABAAAAACw= 1x\"");
     }
 
     [Theory]
