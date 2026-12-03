@@ -99,6 +99,8 @@ Until Monaco is ready, or if it fails to load, a plain `<textarea>` with the sam
 
 Formatting of the library's editors happens only through `FormatAsync`: each library editor overrides the format shortcuts (Shift+Alt+F, Ctrl+Shift+I, Ctrl+K Ctrl+F) on its own instance, and format providers produce edits for library-owned models only while `FormatAsync` runs. Monaco editors created by the host application on the same page are not affected.
 
+Known limitation: the formatting gate wraps formatting providers registered *after* the library loaded Monaco. If the host page loaded Monaco itself and registered its own document formatting provider for `html` (or set up Monaco's html mode) *before* the first library editor appeared, that provider is not wrapped, and Monaco's native "Format Document" action (context menu or command palette) can still format a library editor's content. The library's keyboard shortcuts stay blocked and `FormatAsync` is unaffected. Avoid by letting the library load Monaco first, or by not registering host formatters for `html`.
+
 Accessibility: Ctrl+M toggles whether Tab moves focus out of the editor (Monaco's tab focus mode). A hint below the editor says so.
 
 ### Placeholders
