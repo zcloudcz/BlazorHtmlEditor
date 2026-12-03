@@ -77,7 +77,7 @@ public abstract class EditorPageTest : IAsyncLifetime
                 const s = m.__bheStats();
                 return s.instances === 0 && s.pendingCreates === 0 && s.pendingDisposals === 0 && s.timers === 0
                     && s.textareaListeners === 0 && s.snapshots === 0 && s.editors === 0 && s.models === 0
-                    && s.placeholderModels === 0 && s.completionProviders === 0 && s.themeListeners === 0;
+                    && s.placeholderModels === 0 && s.ownedModels === 0 && s.completionProviders === 0 && s.themeListeners === 0;
             })", null, new PageWaitForFunctionOptions { PollingInterval = 50 });
         }
         catch (TimeoutException)

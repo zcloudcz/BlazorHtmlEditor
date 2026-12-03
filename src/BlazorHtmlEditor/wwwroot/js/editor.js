@@ -13,11 +13,13 @@ import { buildPreviewDocument } from './preview.js';
 const MARKER_DELAY_MS = 500;
 const MARKER_OWNER = 'blazorhtmleditor.placeholders';
 const MAX_MARKERS = 1000;
-const FORMAT_KEYBINDINGS_REMOVED = Symbol.for('blazorhtmleditor.formatKeybindingsRemoved');
+const FORMAT_PROVIDERS_GATED = Symbol.for('blazorhtmleditor.formatProvidersGated');
+const LIBRARY_EDITOR_CONTEXT = 'blazorHtmlEditorInstance';
 
 const placeholderModels = new Map();
 const completionProviders = new Map();
 const formatGate = new Set();
+const ownedModels = new Set();
 
 let monacoInstance = null;
 let monacoPromise = null;
@@ -64,6 +66,7 @@ export function __bheStats() {
     editors,
     models,
     placeholderModels: placeholderModels.size,
+    ownedModels: ownedModels.size,
     completionProviders: completionProviders.size,
     themeListeners: themeListener ? 1 : 0,
   };
@@ -207,34 +210,40 @@ async function loadMonacoCore(baseUrl) {
 
 function gateFormatting(m) {
   const languages = m.languages;
-  if (!languages[FORMAT_KEYBINDINGS_REMOVED]) {
-    for (const name of ['registerDocumentFormattingEditProvider', 'registerDocumentRangeFormattingEditProvider']) {
-      const original = languages[name];
-      if (typeof original !== 'function') {
-        continue;
-      }
-      const method = name === 'registerDocumentFormattingEditProvider' ? 'provideDocumentFormattingEdits' : 'provideDocumentRangeFormattingEdits';
-      languages[name] = function (selector, provider) {
-        const gated = Object.create(provider);
-        gated[method] = function (model, ...args) {
-          if (!formatGate.has(model.uri.toString())) {
-            return [];
-          }
-          return provider[method](model, ...args);
-        };
-        return original.call(this, selector, gated);
-      };
-    }
-    if (typeof m.editor.addKeybindingRules === 'function' && m.KeyMod && m.KeyCode) {
-      const { KeyMod, KeyCode } = m;
-      m.editor.addKeybindingRules([
-        { keybinding: KeyMod.Shift | KeyMod.Alt | KeyCode.KeyF, command: '-editor.action.formatDocument' },
-        { keybinding: KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyI, command: '-editor.action.formatDocument' },
-        { keybinding: KeyMod.chord(KeyMod.CtrlCmd | KeyCode.KeyK, KeyMod.CtrlCmd | KeyCode.KeyF), command: '-editor.action.formatSelection' },
-      ]);
-    }
-    languages[FORMAT_KEYBINDINGS_REMOVED] = true;
+  if (languages[FORMAT_PROVIDERS_GATED]) {
+    return;
   }
+  for (const name of ['registerDocumentFormattingEditProvider', 'registerDocumentRangeFormattingEditProvider']) {
+    const original = languages[name];
+    if (typeof original !== 'function') {
+      continue;
+    }
+    const method = name === 'registerDocumentFormattingEditProvider' ? 'provideDocumentFormattingEdits' : 'provideDocumentRangeFormattingEdits';
+    languages[name] = function (selector, provider) {
+      const gated = Object.create(provider);
+      gated[method] = function (model, ...args) {
+        const key = model.uri.toString();
+        if (ownedModels.has(key) && !formatGate.has(key)) {
+          return [];
+        }
+        return provider[method](model, ...args);
+      };
+      return original.call(this, selector, gated);
+    };
+  }
+  languages[FORMAT_PROVIDERS_GATED] = true;
+}
+
+function blockFormatShortcuts(monaco, editor) {
+  const { KeyMod, KeyCode } = monaco;
+  if (!KeyMod || !KeyCode || typeof editor.addCommand !== 'function') {
+    return;
+  }
+  const noop = () => {};
+  editor.createContextKey(LIBRARY_EDITOR_CONTEXT, true);
+  editor.addCommand(KeyMod.Shift | KeyMod.Alt | KeyCode.KeyF, noop, LIBRARY_EDITOR_CONTEXT);
+  editor.addCommand(KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyI, noop, LIBRARY_EDITOR_CONTEXT);
+  editor.addCommand(KeyMod.chord(KeyMod.CtrlCmd | KeyCode.KeyK, KeyMod.CtrlCmd | KeyCode.KeyF), noop, LIBRARY_EDITOR_CONTEXT);
 }
 
 function clearGlobal(name) {
@@ -459,9 +468,11 @@ class EditorInstance extends TextInstance {
       model.setEOL(eol);
     }
     model.updateOptions({ trimAutoWhitespace: false });
+    ownedModels.add(model.uri.toString());
     this.model = model;
     this.root?.setAttribute('data-bhe-state', 'ready');
     this.editor = monaco.editor.create(this.host, { model, ...editorOptions(this.options) });
+    blockFormatShortcuts(monaco, this.editor);
     this.disposables.push(
       model.onDidChangeContent(() => {
         if (this.suppress === 0) {
@@ -488,6 +499,7 @@ class EditorInstance extends TextInstance {
     if (this.model) {
       placeholderModels.delete(this.model.uri.toString());
       formatGate.delete(this.model.uri.toString());
+      ownedModels.delete(this.model.uri.toString());
     }
     if (this.editor) {
       this.editor.dispose();
