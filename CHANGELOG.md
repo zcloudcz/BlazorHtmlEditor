@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0-preview.1 (unreleased)
+## 2.0.0 (2026-12-03)
 
 2.0 is a major version. Implements `docs/spec-2.0.md` (2.0-spec.1); see `docs/dev-notes.md` for the rule-to-test mapping.
 
@@ -30,7 +30,7 @@
 - Samples: `samples/Demo.Server` (Razor/RazorLight, strict CSP), `samples/Demo.Wasm` (Mustache with a fake renderer), `samples/Demo.Shared`.
 - Tests: bUnit/unit tests and Playwright tests against both demo hosts. CI on GitHub Actions (actions pinned by SHA) with a consumer check that verifies a WebAssembly app does not ship RazorLight. Release on `v*` tags.
 
-### Review 1 fixes (still 2.0.0-preview.1)
+### Review 1 fixes (included in 2.0.0)
 
 - Preview document rebuilt from a fixed sanitized wrapper; the template cannot override the doctype, CSP or `<base>`, and blocked resources are never requested.
 - Synchronization: superseded external writes are dropped, the JS side rejects stale sequence numbers, large values are pulled per acknowledged revision, `FlushAsync` throws on transfer failure and `TemplateEditor` Save aborts with `OnError`.

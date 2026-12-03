@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <BheVersion>2.0.0-preview.1</BheVersion>
+    <BheVersion>2.0.0</BheVersion>
     <Authors>Martin Zahálka</Authors>
     <Company>ZCLOUD</Company>
     <Copyright>Copyright (c) Martin Zahálka</Copyright>
