@@ -1,0 +1,18 @@
+@page "/preview"
+
+<h1>Preview frame</h1>
+
+<textarea id="preview-input" @bind="_input" style="width: 40em; height: 6em"></textarea>
+<button id="apply-preview" @onclick="() => _html = _input">Show</button>
+<button id="device-phone" @onclick="() => _device = PreviewDevice.Phone">Phone</button>
+<button id="device-desktop" @onclick="() => _device = PreviewDevice.Desktop">Desktop</button>
+
+<div style="height: 400px">
+    <PreviewFrame Html="@_html" Device="@_device" Title="Preview of the template" />
+</div>
+
+@code {
+    private string _input = string.Empty;
+    private string _html = "<p>Initial</p>";
+    private PreviewDevice _device = PreviewDevice.Desktop;
+}

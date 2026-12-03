@@ -1,0 +1,157 @@
+@page "/harness"
+
+<h1>Editor harness</h1>
+
+<div class="harness-controls">
+    <input id="json-input" @bind="_json" @bind:event="oninput" style="width: 40em" />
+    <button id="apply-param" @onclick="ApplyParam">Value = JSON</button>
+    <button id="set-value" @onclick="SetValueAsync">SetValueAsync(JSON)</button>
+    <button id="insert" @onclick="InsertAsync">InsertAtCursorAsync(JSON)</button>
+    <button id="get-value" @onclick="GetValueAsync">GetValueAsync</button>
+    <button id="flush" @onclick="FlushAsync">FlushAsync</button>
+    <button id="format" @onclick="FormatAsync">FormatAsync</button>
+    <button id="focus" @onclick="FocusAsync">FocusAsync</button>
+    <button id="toggle-readonly" @onclick="() => _readOnly = !_readOnly">ReadOnly: @_readOnly</button>
+    <button id="rerender" @onclick="Rerender">Re-render parent</button>
+    <button id="load-sample" @onclick="() => _value = Samples.Email">Load e-mail sample</button>
+    <button id="load-large" @onclick="() => _value = Samples.Large(100_000)">Load 100 kB</button>
+    <button id="set-large" @onclick="SetLargeAsync">SetValueAsync(100 kB)</button>
+</div>
+
+<HtmlCodeEditor @ref="_editor"
+                Value="@_value"
+                ValueChanged="OnValueChanged"
+                Language="@(Lang ?? "html")"
+                ReadOnly="@_readOnly"
+                DebounceMs="@(Debounce ?? 300)"
+                Placeholders="@(Placeholders == true ? Samples.Placeholders : null)"
+                PlaceholderSyntax="@(Syntax == "razor" ? PlaceholderSyntax.Razor : null)"
+                Height="320px"
+                AriaLabel="Template source"
+                OnWarning="w => _warnings.Add(w.Code)"
+                OnError="@(e => _errors.Add(e.Code + ": " + e.Message))" />
+
+@if (Panel == true)
+{
+    <div style="height: 300px; width: 300px;">
+        <PlaceholderPanel Editor="@_editor" Placeholders="@Samples.Placeholders" />
+    </div>
+}
+
+<dl class="harness-state">
+    <dt>Changes</dt><dd id="change-count">@_changes</dd>
+    <dt>Renders</dt><dd id="render-count">@_renders</dd>
+    <dt>Bound length</dt><dd id="bound-length">@_value.Length</dd>
+    <dt>Bound SHA-256</dt><dd id="bound-sha">@Samples.Sha256(_value)</dd>
+    <dt>Bound JSON</dt><dd><pre id="bound-json">@(_value.Length <= 20000 ? Samples.ToJson(_value) : "(large)")</pre></dd>
+    <dt>Get length</dt><dd id="get-length">@(_get?.Length)</dd>
+    <dt>Get SHA-256</dt><dd id="get-sha">@(_get is null ? "" : Samples.Sha256(_get))</dd>
+    <dt>Get JSON</dt><dd><pre id="get-json">@(_get is null ? "" : _get.Length <= 20000 ? Samples.ToJson(_get) : "(large)")</pre></dd>
+    <dt>Get error</dt><dd id="get-error">@_getError</dd>
+    <dt>Ops</dt><dd id="ops">@_ops</dd>
+    <dt>Warnings</dt><dd id="warnings">@string.Join(",", _warnings)</dd>
+    <dt>Errors</dt><dd id="errors">@string.Join(" | ", _errors)</dd>
+</dl>
+
+@code {
+    private HtmlCodeEditor? _editor;
+    private string _value = "<p>Hello</p>\n";
+    private string _json = "\"\"";
+    private string? _get;
+    private string? _getError;
+    private bool _readOnly;
+    private int _changes;
+    private int _renders;
+    private int _ops;
+    private readonly List<string> _warnings = new();
+    private readonly List<string> _errors = new();
+
+    [SupplyParameterFromQuery]
+    public string? Lang { get; set; }
+
+    [SupplyParameterFromQuery]
+    public int? Debounce { get; set; }
+
+    [SupplyParameterFromQuery]
+    public bool? Placeholders { get; set; }
+
+    [SupplyParameterFromQuery]
+    public bool? Panel { get; set; }
+
+    [SupplyParameterFromQuery]
+    public string? Syntax { get; set; }
+
+    [SupplyParameterFromQuery(Name = "value")]
+    public string? InitialJson { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (!string.IsNullOrEmpty(InitialJson))
+        {
+            _value = Samples.FromJson(InitialJson);
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender) => _renders++;
+
+    private void OnValueChanged(string value)
+    {
+        _value = value;
+        _changes++;
+    }
+
+    private void ApplyParam() => _value = Samples.FromJson(_json);
+
+    private void Rerender() => _ops++;
+
+    private async Task SetValueAsync()
+    {
+        await _editor!.SetValueAsync(Samples.FromJson(_json));
+        _ops++;
+    }
+
+    private async Task SetLargeAsync()
+    {
+        await _editor!.SetValueAsync(Samples.Large(100_000));
+        _ops++;
+    }
+
+    private async Task InsertAsync()
+    {
+        await _editor!.InsertAtCursorAsync(Samples.FromJson(_json));
+        _ops++;
+    }
+
+    private async Task GetValueAsync()
+    {
+        try
+        {
+            _get = await _editor!.GetValueAsync();
+            _getError = null;
+        }
+        catch (Exception ex)
+        {
+            _getError = ex.GetType().Name;
+        }
+
+        _ops++;
+    }
+
+    private async Task FlushAsync()
+    {
+        await _editor!.FlushAsync();
+        _ops++;
+    }
+
+    private async Task FormatAsync()
+    {
+        await _editor!.FormatAsync();
+        _ops++;
+    }
+
+    private async Task FocusAsync()
+    {
+        await _editor!.FocusAsync();
+        _ops++;
+    }
+}

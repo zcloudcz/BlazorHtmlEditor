@@ -1,0 +1,14 @@
+@page "/two-editors"
+
+<h1>Two editors</h1>
+
+<HtmlCodeEditor @bind-Value="_a" Height="200px" AriaLabel="Editor A" DebounceMs="100" />
+<pre id="a-json">@Samples.ToJson(_a)</pre>
+
+<HtmlCodeEditor @bind-Value="_b" Height="200px" AriaLabel="Editor B" Language="plaintext" DebounceMs="100" />
+<pre id="b-json">@Samples.ToJson(_b)</pre>
+
+@code {
+    private string _a = "<p>A</p>";
+    private string _b = "plain B";
+}

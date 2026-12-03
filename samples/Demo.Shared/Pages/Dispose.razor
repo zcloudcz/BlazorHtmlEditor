@@ -1,0 +1,28 @@
+@page "/dispose"
+
+<h1>Dispose</h1>
+
+<button id="show" @onclick="() => _show = true">Show</button>
+<button id="hide" @onclick="() => _show = false">Hide</button>
+<button id="show-hide" @onclick="ShowHideAsync">Show and hide quickly</button>
+<span id="cycles">@_cycles</span>
+
+@if (_show)
+{
+    <HtmlCodeEditor @bind-Value="_value" Height="200px" Placeholders="@Samples.Placeholders" />
+}
+
+@code {
+    private bool _show;
+    private int _cycles;
+    private string _value = "<p>{{Customer.Name}} {{Unknown}}</p>";
+
+    private async Task ShowHideAsync()
+    {
+        _show = true;
+        StateHasChanged();
+        await Task.Delay(30);
+        _show = false;
+        _cycles++;
+    }
+}

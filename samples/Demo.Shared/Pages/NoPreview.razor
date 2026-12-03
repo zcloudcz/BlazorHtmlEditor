@@ -1,0 +1,9 @@
+@page "/no-preview"
+
+<h1>Template editor without renderer</h1>
+
+<TemplateEditor @bind-Value="_template" Placeholders="@Samples.Placeholders" Height="400px" />
+
+@code {
+    private string _template = "<p>{{CompanyName}}</p>";
+}

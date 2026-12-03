@@ -1,0 +1,11 @@
+@page "/html"
+
+<PageTitle>HtmlCodeEditor</PageTitle>
+
+<h1>HtmlCodeEditor</h1>
+<HtmlCodeEditor @bind-Value="_html" Height="400px" Placeholders="@Demo.Shared.Samples.Placeholders" />
+<p>Length: @_html.Length</p>
+
+@code {
+    private string _html = Demo.Shared.Samples.Email;
+}

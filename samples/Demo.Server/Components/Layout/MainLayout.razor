@@ -1,17 +1,11 @@
 @inherits LayoutComponentBase
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
-
-    <main>
-        <div class="top-row px-4">
-            <a href="https://github.com/yourusername/BlazorHtmlEditor" target="_blank">GitHub</a>
-        </div>
-
-        <article class="content px-4">
-            @Body
-        </article>
-    </main>
-</div>
+<nav class="demo-nav">
+    <a href="">Home</a>
+    <a href="razor">Razor (RazorLight)</a>
+    <a href="html">HtmlCodeEditor</a>
+    <a href="demos">Shared demos</a>
+</nav>
+<main class="demo-main">
+    @Body
+</main>

@@ -1,41 +1,39 @@
-@page "/editor"
-@using BlazorHtmlEditor.Demo.Server.Models
-@rendermode InteractiveServer
+@page "/razor"
 
-<PageTitle>Template Editor - Blazor HTML Editor</PageTitle>
+<PageTitle>Razor template editor</PageTitle>
 
-<div style="height: 100vh; display: flex; flex-direction: column;">
-    <TemplateEditor TModel="SampleModel"
-                    Title="Customer Template Editor"
-                    InitialContent="@initialTemplate"
-                    OnContentChanged="OnTemplateChanged"
-                    OnSave="OnTemplateSaved"
-                    ShowSaveButton="true"
-                    ShowPropertiesPanel="true" />
+<div style="height: 80vh">
+    <RazorTemplateEditor TModel="SampleModel"
+                         Title="Customer template"
+                         InitialContent="@InitialTemplate"
+                         OnContentChanged="v => _current = v"
+                         OnSave="v => { _current = v; _saved++; }" />
 </div>
+<p>Saved <span id="saved-count">@_saved</span> times.</p>
 
-@if (showSaveNotification)
-{
-    <div class="toast-container position-fixed bottom-0 end-0 p-3">
-        <div class="toast show" role="alert">
-            <div class="toast-header bg-success text-white">
-                <i class="fas fa-check-circle me-2"></i>
-                <strong class="me-auto">Success</strong>
-                <button type="button" class="btn-close" @onclick="() => showSaveNotification = false"></button>
-            </div>
-            <div class="toast-body">
-                Template saved successfully!
-            </div>
-        </div>
-    </div>
+@code {
+    private string _current = string.Empty;
+    private int _saved;
+
+    private const string InitialTemplate = @"@model Demo.Server.Models.SampleModel
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .label { font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>Customer information</h1>
+    <p><span class=""label"">Name:</span> @Model.FirstName @Model.LastName</p>
+    <p><span class=""label"">E-mail:</span> @Model.Email</p>
+    <p><span class=""label"">Balance:</span> @Model.AccountBalance</p>
+    @if (Model.IsActive)
+    {
+        <p>Active customer</p>
+    }
+</body>
+</html>
+";
 }
-
-<style>
-    .toast-container {
-        z-index: 9999;
-    }
-
-    .toast {
-        min-width: 250px;
-    }
-</style>
