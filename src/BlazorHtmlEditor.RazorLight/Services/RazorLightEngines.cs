@@ -14,6 +14,11 @@ public static class RazorLightEngines
         .UseMemoryCachingProvider()
         .Build();
 
+    public static IRazorLightEngine Create(System.Reflection.Assembly operatingAssembly) => new RazorLightEngineBuilder()
+        .SetOperatingAssembly(operatingAssembly)
+        .UseMemoryCachingProvider()
+        .Build();
+
     public static string TemplateKey(string template) =>
         "bhe_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(template)));
 }
