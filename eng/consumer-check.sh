@@ -16,7 +16,8 @@ case "$framework" in
   *) echo "unsupported framework $framework" >&2; exit 2 ;;
 esac
 
-mkdir -p "$work/consumer/wwwroot"
+export NUGET_PACKAGES="$work/nuget-packages"
+mkdir -p "$work/consumer/wwwroot" "$NUGET_PACKAGES"
 cd "$work/consumer"
 cat > nuget.config <<CONFIG
 <?xml version="1.0" encoding="utf-8"?>
@@ -26,6 +27,15 @@ cat > nuget.config <<CONFIG
     <add key="local" value="$packages" />
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
   </packageSources>
+  <packageSourceMapping>
+    <packageSource key="local">
+      <package pattern="BlazorHtmlEditor" />
+      <package pattern="BlazorHtmlEditor.*" />
+    </packageSource>
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+  </packageSourceMapping>
 </configuration>
 CONFIG
 cat > Consumer.csproj <<PROJECT
@@ -65,7 +75,19 @@ cat > wwwroot/index.html <<'HTML'
 <!DOCTYPE html>
 <html><head><base href="/" /></head><body><div id="app"></div><script src="_framework/blazor.webassembly.js"></script></body></html>
 HTML
-dotnet publish -c Release -o out >/dev/null
+dotnet restore >/dev/null
+lower="blazorhtmleditor"
+restored="$NUGET_PACKAGES/$lower/$version/$lower.$version.nupkg"
+test -f "$restored"
+expected_hash="$(sha256sum "$packages/$package" | cut -d' ' -f1)"
+actual_hash="$(sha256sum "$restored" | cut -d' ' -f1)"
+if [ "$expected_hash" != "$actual_hash" ]; then
+  echo "Restored $restored does not match $packages/$package" >&2
+  exit 1
+fi
+grep -q "\"path\": \"$lower/$version\"" obj/project.assets.json
+
+dotnet publish -c Release -o out --no-restore >/dev/null
 
 if find out -iname '*razorlight*' | grep -q .; then
   echo "P2 violated: RazorLight found in the published $framework WebAssembly app" >&2
@@ -75,4 +97,4 @@ fi
 
 test -f out/wwwroot/_content/BlazorHtmlEditor/js/editor.js
 test -f out/wwwroot/_content/BlazorHtmlEditor/monaco/*/vs/loader.js
-echo "consumer check $framework with BlazorHtmlEditor $version: OK (no RazorLight, editor assets present)"
+echo "consumer check $framework with BlazorHtmlEditor $version ($actual_hash): OK (local package restored, no RazorLight, editor assets present)"
