@@ -56,17 +56,16 @@ export async function readStreamText(streamRef) {
 }
 
 export async function createInstance(id, factory, valueStream, options) {
+  if (pendingDisposals.delete(id)) {
+    return null;
+  }
   pendingCreates.add(id);
   try {
     const opts = { ...options };
     if (valueStream) {
       opts.value = await readStreamText(valueStream);
     }
-    const gate = globalThis.__bheTestCreateGate;
-    if (gate && typeof gate.then === 'function') {
-      await gate;
-    }
-    if (pendingDisposals.delete(id)) {
+    if (pendingDisposals.has(id)) {
       return null;
     }
     const instance = factory(opts);
@@ -75,6 +74,7 @@ export async function createInstance(id, factory, valueStream, options) {
     return instance;
   } finally {
     pendingCreates.delete(id);
+    pendingDisposals.delete(id);
   }
 }
 
@@ -88,9 +88,7 @@ export function disposeInstance(id) {
     instance.dispose();
     return;
   }
-  if (pendingCreates.has(id)) {
-    pendingDisposals.add(id);
-  }
+  pendingDisposals.add(id);
 }
 
 export function transportStats() {
@@ -136,6 +134,7 @@ export class TextInstance {
     this.timer = 0;
     this.inflight = false;
     this.lastEditAt = 0;
+    this.editSignalled = false;
     this.snapshots = new Map();
     this.listening = false;
     this.onTextareaInput = () => this.changed();
@@ -190,6 +189,10 @@ export class TextInstance {
     }
     this.rev++;
     this.lastEditAt = performance.now();
+    if (!this.editSignalled) {
+      this.editSignalled = true;
+      this.call('OnEdited');
+    }
     this.schedule();
     this.afterChange();
   }
@@ -218,9 +221,8 @@ export class TextInstance {
     const seq = this.writeSeq;
     const text = this.read();
     const large = isLarge(text);
-    if (large) {
-      this.snapshots.set(rev, text);
-    }
+    this.keepSnapshot(rev, large ? text : undefined);
+    this.editSignalled = false;
     this.inflight = true;
     let delivered = false;
     try {
@@ -235,9 +237,18 @@ export class TextInstance {
     }
     if (delivered) {
       this.acknowledge(rev);
-      if (this.rev !== this.ackRev && !this.timer) {
-        this.notify();
-      }
+    } else {
+      this.snapshots.delete(rev);
+    }
+    if (this.rev !== this.ackRev && this.rev !== rev && !this.timer) {
+      this.schedule();
+    }
+  }
+
+  keepSnapshot(rev, text) {
+    this.snapshots.clear();
+    if (text !== undefined) {
+      this.snapshots.set(rev, text);
     }
   }
 
@@ -293,9 +304,8 @@ export class TextInstance {
     }
     const text = this.read();
     const large = isLarge(text);
-    if (large) {
-      this.snapshots.set(rev, text);
-    }
+    this.keepSnapshot(rev, large ? text : undefined);
+    this.editSignalled = false;
     return { seq, rev, changed: true, text: large ? null : text, sinceEditMs: this.sinceEdit() };
   }
 

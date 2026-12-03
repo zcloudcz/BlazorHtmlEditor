@@ -49,6 +49,7 @@
     <dt>Get JSON</dt><dd><pre id="get-json">@(_get is null ? "" : _get.Length <= 20000 ? Samples.ToJson(_get) : "(large)")</pre></dd>
     <dt>Get error</dt><dd id="get-error">@_getError</dd>
     <dt>Ops</dt><dd id="ops">@_ops</dd>
+    <dt>Injected failures</dt><dd id="failing">@_failing</dd>
     <dt>Warnings</dt><dd id="warnings">@string.Join(",", _warnings)</dd>
     <dt>Errors</dt><dd id="errors">@string.Join(" | ", _errors)</dd>
 </dl>
@@ -63,6 +64,8 @@
     private int _changes;
     private int _renders;
     private int _ops;
+    private int _failing;
+    private int _failuresLeft;
     private readonly List<string> _warnings = new();
     private readonly List<string> _errors = new();
 
@@ -81,11 +84,15 @@
     [SupplyParameterFromQuery]
     public string? Syntax { get; set; }
 
+    [SupplyParameterFromQuery]
+    public int? FailChanges { get; set; }
+
     [SupplyParameterFromQuery(Name = "value")]
     public string? InitialJson { get; set; }
 
     protected override void OnInitialized()
     {
+        _failuresLeft = FailChanges ?? 0;
         if (!string.IsNullOrEmpty(InitialJson))
         {
             _value = Samples.FromJson(InitialJson);
@@ -101,8 +108,17 @@
         }
     }
 
-    private void OnValueChanged(string value)
+    private async Task OnValueChanged(string value)
     {
+        if (_failuresLeft > 0)
+        {
+            _failuresLeft--;
+            _failing++;
+            StateHasChanged();
+            await Task.Delay(600);
+            throw new InvalidOperationException("Injected ValueChanged failure");
+        }
+
         _value = value;
         _changes++;
     }

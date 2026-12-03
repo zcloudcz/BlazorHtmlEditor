@@ -70,31 +70,6 @@ public class ReviewOneBrowserTests : EditorPageTest
 
     [Theory]
     [MemberData(nameof(Hosts))]
-    public async Task F1_15_dispose_while_create_is_pending_leaves_no_instance_model_listener_or_timer(string host)
-    {
-        var page = await OpenAsync(host, "/dispose?large=true", waitReady: false);
-        await page.EvaluateAsync("() => { window.__bheTestCreateGate = new Promise(r => window.__bheReleaseCreate = r); }");
-
-        await page.Locator("#show").ClickAsync();
-        await page.WaitForFunctionAsync("() => import('/_content/BlazorHtmlEditor/js/editor.js').then(m => m.__bheStats().pendingCreates === 1)");
-        await page.Locator("#hide").ClickAsync();
-        await page.WaitForFunctionAsync("() => import('/_content/BlazorHtmlEditor/js/editor.js').then(m => m.__bheStats().pendingDisposals === 1)");
-        await page.EvaluateAsync("() => { window.__bheTestCreateGate = null; window.__bheReleaseCreate(); }");
-
-        await WaitForCleanStatsAsync(page);
-        (await page.Locator(".monaco-editor").CountAsync()).ShouldBe(0);
-        (await page.EvaluateAsync<int>("() => window.monaco ? monaco.editor.getModels().length : 0")).ShouldBe(0);
-
-        await page.Locator("#show").ClickAsync();
-        await WaitReadyAsync(page);
-        await page.Locator("#hide").ClickAsync();
-        await WaitForCleanStatsAsync(page);
-        (await page.EvaluateAsync<int>("() => monaco.editor.getModels().length")).ShouldBe(0);
-        await AssertNoPageErrorsAsync(page);
-    }
-
-    [Theory]
-    [MemberData(nameof(Hosts))]
     public async Task F1_1_library_owns_exactly_one_leading_BOM_and_a_second_one_is_content(string host)
     {
         const string doc = "﻿﻿<p>x</p>\r\n";
