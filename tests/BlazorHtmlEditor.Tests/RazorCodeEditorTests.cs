@@ -26,7 +26,7 @@ public class RazorCodeEditorTests : EditorContext
         inner.Language.ShouldBe("razor");
         inner.Value.ShouldBe("@Model.Name");
 
-        await cut.InvokeAsync(() => inner.OnChanged(0, 1, "@Model.Name!"));
+        await cut.InvokeAsync(() => inner.OnChanged(0, 1, "@Model.Name!", 0));
         changes.ShouldBe(new[] { "@Model.Name!" });
 
         (await cut.InvokeAsync(() => cut.Instance.GetValue())).ShouldBe("@Model.Name!");

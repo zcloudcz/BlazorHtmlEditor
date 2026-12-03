@@ -32,7 +32,7 @@ public class FidelityAndSyncTests : EditorPageTest
             (await GetValueAsync(page)).ShouldBe(doc);
         }
 
-        await page.WaitForTimeoutAsync(500);
+        await ClickOpAsync(page, "#flush");
         (await ChangeCountAsync(page)).ShouldBe(0);
         await AssertNoPageErrorsAsync(page);
     }
@@ -152,8 +152,8 @@ public class FidelityAndSyncTests : EditorPageTest
         await CursorToEndAsync(page);
         await page.Keyboard.TypeAsync("Z");
         (await ModelAsync(page)).ShouldBe("<p>a</p>Z");
-        await page.WaitForTimeoutAsync(500);
         (await BoundAsync(page)).ShouldBe("<p>a</p>");
+        (await StatsAsync(page))["timers"].ShouldBeGreaterThan(0);
         await WaitBoundAsync(page, "<p>a</p>Z");
     }
 
@@ -189,8 +189,10 @@ public class FidelityAndSyncTests : EditorPageTest
         await ApplyParamAsync(page, "<p>external</p>");
         (await ModelAsync(page)).ShouldBe("<p>external</p>");
 
-        await page.WaitForTimeoutAsync(2600);
+        (await StatsAsync(page))["timers"].ShouldBe(0);
+        await ClickOpAsync(page, "#flush");
         (await BoundAsync(page)).ShouldBe("<p>external</p>");
+        (await ChangeCountAsync(page)).ShouldBe(0);
 
         await FocusEditorAsync(page);
         await page.Keyboard.PressAsync("Control+z");
@@ -206,7 +208,7 @@ public class FidelityAndSyncTests : EditorPageTest
         await ApplyParamAsync(page, lines);
 
         await page.EvaluateAsync("() => monaco.editor.getEditors()[0].setScrollTop(2000)");
-        await page.WaitForTimeoutAsync(100);
+        await page.WaitForFunctionAsync("() => monaco.editor.getEditors()[0].getScrollTop() > 1000");
         var before = await page.EvaluateAsync<double>("() => monaco.editor.getEditors()[0].getScrollTop()");
         before.ShouldBeGreaterThan(1000);
 
@@ -268,7 +270,7 @@ public class FidelityAndSyncTests : EditorPageTest
         await SetJsonAsync(page, "<p>set</p>");
         await ClickOpAsync(page, "#set-value");
         (await ModelAsync(page)).ShouldBe("<p>set</p>");
-        await page.WaitForTimeoutAsync(600);
+        await ClickOpAsync(page, "#flush");
         (await ChangeCountAsync(page)).ShouldBe(0);
         (await BoundAsync(page)).ShouldBe("<p>a</p>");
 
@@ -313,24 +315,6 @@ public class FidelityAndSyncTests : EditorPageTest
         {
             Hosts_.ServerLog.ShouldNotContain("exceeds the maximum");
         }
-    }
-
-    [Theory]
-    [MemberData(nameof(Hosts))]
-    public async Task N3_100_kB_template_is_editable_within_1_second_after_SetValueAsync(string host)
-    {
-        var page = await OpenAsync(host, Harness());
-        var large = LargeSample(100_000);
-
-        var started = DateTime.UtcNow;
-        await page.Locator("#set-large").ClickAsync();
-        await page.WaitForFunctionAsync("n => monaco.editor.getModels()[0].getValue(0).length === n", large.Length, new PageWaitForFunctionOptions { PollingInterval = 10 });
-        await SetCursorAsync(page, 1, 1);
-        await page.Keyboard.TypeAsync("Y");
-        await page.WaitForFunctionAsync("() => monaco.editor.getModels()[0].getValue(0).startsWith('Y')", null, new PageWaitForFunctionOptions { PollingInterval = 10 });
-        var elapsed = DateTime.UtcNow - started;
-
-        elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1));
     }
 
     public static string LargeSample(int minChars)

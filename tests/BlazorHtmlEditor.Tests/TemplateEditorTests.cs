@@ -89,8 +89,8 @@ public class TemplateEditorTests : EditorContext
         renderer.Requests[0].Result.SetResult(PreviewResult.FromHtml("v0"));
 
         var editor = cut.FindComponent<HtmlCodeEditor>();
-        await cut.InvokeAsync(() => editor.Instance.OnChanged(0, 1, "v1"));
-        await cut.InvokeAsync(() => editor.Instance.OnChanged(0, 2, "v12"));
+        await cut.InvokeAsync(() => editor.Instance.OnChanged(0, 1, "v1", 0));
+        await cut.InvokeAsync(() => editor.Instance.OnChanged(0, 2, "v12", 0));
         renderer.Requests.Count.ShouldBe(1);
 
         var deadline = DateTime.UtcNow.AddSeconds(5);
@@ -132,7 +132,7 @@ public class TemplateEditorTests : EditorContext
 
         cut.WaitForAssertion(() => cut.Find(".bhe-te-errors li").TextContent.ShouldContain("renderer crashed"));
         var editor = cut.FindComponent<HtmlCodeEditor>();
-        await cut.InvokeAsync(() => editor.Instance.OnChanged(0, 1, "xy"));
+        await cut.InvokeAsync(() => editor.Instance.OnChanged(0, 1, "xy", 0));
         changes.ShouldBe(new[] { "xy" });
     }
 

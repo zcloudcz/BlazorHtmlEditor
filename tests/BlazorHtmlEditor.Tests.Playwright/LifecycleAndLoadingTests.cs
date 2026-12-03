@@ -91,7 +91,7 @@ public class LifecycleAndLoadingTests : EditorPageTest
         }
 
         await page.WaitForFunctionAsync("() => !!window.monaco");
-        await page.WaitForTimeoutAsync(1000);
+        await WaitForCleanStatsAsync(page);
         (await page.Locator(".monaco-editor").CountAsync()).ShouldBe(0);
         (await page.EvaluateAsync<int>("() => monaco.editor.getModels().length")).ShouldBe(0);
         (await page.EvaluateAsync<int>("() => monaco.editor.getEditors().length")).ShouldBe(0);
@@ -104,6 +104,7 @@ public class LifecycleAndLoadingTests : EditorPageTest
         await page.WaitForFunctionAsync("() => monaco.editor.getModels().length === 0");
         (await page.EvaluateAsync<int>("() => monaco.editor.getEditors().length")).ShouldBe(0);
         (await page.EvaluateAsync<int>("() => monaco.editor.getModelMarkers({}).length")).ShouldBe(0);
+        await WaitForCleanStatsAsync(page);
         await AssertNoPageErrorsAsync(page);
     }
 
@@ -132,7 +133,7 @@ public class LifecycleAndLoadingTests : EditorPageTest
         await CursorToEndAsync(page);
         await page.Keyboard.TypeAsync("{{Nope}}");
         await ClickOpAsync(page, "#format");
-        await page.WaitForTimeoutAsync(700);
+        await page.WaitForFunctionAsync("() => monaco.editor.getModelMarkers({}).length === 1");
 
         await AssertNoPageErrorsAsync(page);
     }
@@ -159,7 +160,7 @@ public class LifecycleAndLoadingTests : EditorPageTest
         var page = await NewPageAsync();
         await page.GotoAsync(Hosts_.Url(host, "/"));
         await Expect(page.Locator("h1")).ToContainTextAsync("BlazorHtmlEditor 2.0");
-        await page.WaitForTimeoutAsync(500);
+        await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
         Requests.ShouldNotContain(u => u.Contains("/monaco/") || u.Contains("editor.js"));
 
         await page.GotoAsync(Hosts_.Url(host, "/harness"));
@@ -234,7 +235,7 @@ public class LifecycleAndLoadingTests : EditorPageTest
 
         await SetCursorAsync(page, 1, 1);
         await page.Keyboard.PressAsync("Tab");
-        await page.WaitForTimeoutAsync(100);
+        await page.WaitForFunctionAsync("() => monaco.editor.getModels()[0].getValue() !== '<p>a</p>'");
         var indented = await ModelAsync(page);
         indented.ShouldNotBe("<p>a</p>");
         indented.TrimStart().ShouldBe("<p>a</p>");
