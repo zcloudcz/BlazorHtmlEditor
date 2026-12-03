@@ -76,7 +76,8 @@ function neutralizeUrls(css) {
       return allowedUrl(decodeCssEscapes(unquoted)) ? match : 'url("data:,")';
     })
     .replace(/(?:-webkit-)?image-set\(/gi, 'image-set-blocked(')
-    .replace(/@import[^;]*;?/gi, '');
+    .replace(/@import[^;]*;?/gi, '')
+    .replace(/</g, '\\3c ');
 }
 
 function canParseCss() {
