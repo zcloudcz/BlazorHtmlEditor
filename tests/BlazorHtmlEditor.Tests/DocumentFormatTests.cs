@@ -20,16 +20,4 @@ public class DocumentFormatTests
         f.Eol.ShouldBe(eol);
         f.Mixed.ShouldBe(mixed);
     }
-
-    [Theory]
-    [InlineData("<p>\n  a \t</p>\n")]
-    [InlineData("<p>\r\n  a&nbsp;😀</p>\r\n")]
-    [InlineData("﻿<!--[if mso]><table style=\"x\"><tr><td>\r\n</td></tr></table><![endif]-->")]
-    [InlineData("﻿no newline")]
-    public void F1_14_textarea_round_trip_is_ordinally_identical(string text)
-    {
-        var f = DocumentFormat.Analyze(text);
-
-        f.Restore(DocumentFormat.ToTextarea(text)).ShouldBe(text);
-    }
 }

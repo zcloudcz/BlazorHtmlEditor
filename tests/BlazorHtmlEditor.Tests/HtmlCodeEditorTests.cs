@@ -248,7 +248,7 @@ public class HtmlCodeEditorTests : EditorContext
     }
 
     [Fact]
-    public async Task F1_13_fallback_textarea_when_js_import_fails_and_typing_raises_ValueChanged()
+    public async Task F1_13_amended_without_any_js_module_the_textarea_is_read_only_with_an_error()
     {
         var context = new BunitContext();
         await using var _ = context;
@@ -260,45 +260,50 @@ public class HtmlCodeEditorTests : EditorContext
             .Add(x => x.ValueChanged, v => changes.Add(v))
             .Add(x => x.OnError, e => errors.Add(e)));
 
+        cut.WaitForAssertion(() => cut.Instance.IsJsUnavailable.ShouldBeTrue());
         var textarea = cut.Find("textarea.bhe-fallback");
         textarea.GetAttribute("value").ShouldBe("<p>a</p>");
+        textarea.HasAttribute("readonly").ShouldBeTrue();
+        textarea.HasAttribute("oninput").ShouldBeFalse();
+        cut.Find(".bhe-notice.bhe-error").TextContent.ShouldBe(HtmlEditorTexts.Default.EditorUnavailable);
+        cut.Find(".bhe-notice.bhe-error").GetAttribute("role").ShouldBe("alert");
         errors.ShouldHaveSingleItem().Code.ShouldBe(EditorErrorCodes.ModuleLoadFailed);
-        cut.Find(".bhe-notice").TextContent.ShouldBe(HtmlEditorTexts.Default.EditorLoadFailed);
 
-        await cut.Find("textarea.bhe-fallback").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "<p>ab</p>" });
-
-        changes.ShouldBe(new[] { "<p>ab</p>" });
         await Should.ThrowAsync<InvalidOperationException>(() => cut.InvokeAsync(() => cut.Instance.GetValueAsync()));
+        await Should.ThrowAsync<InvalidOperationException>(() => cut.InvokeAsync(() => cut.Instance.FlushAsync()));
+        await cut.InvokeAsync(() => cut.Instance.InsertAtCursorAsync("x"));
+        changes.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task F1_14_fallback_reads_restore_crlf_and_bom()
+    public async Task F1_13_amended_template_editor_save_stops_when_no_js_module_loads()
     {
         var context = new BunitContext();
         await using var _ = context;
         context.Services.AddSingleton<IJSRuntime>(new ScriptedJSRuntime((_, _) => new JSException("import failed")));
-        var changes = new List<string>();
-        var cut = context.Render<HtmlCodeEditor>(p => p
-            .Add(x => x.Value, "﻿<p>\r\n  a\r\n</p>\r\n")
-            .Add(x => x.ValueChanged, v => changes.Add(v)));
+        var saved = new List<string>();
+        var errors = new List<EditorError>();
+        var cut = context.Render<TemplateEditor>(p => p
+            .Add(x => x.Value, "<p>a</p>")
+            .Add(x => x.ShowSaveButton, true)
+            .Add(x => x.OnSave, v => saved.Add(v))
+            .Add(x => x.OnError, e => errors.Add(e)));
+        cut.WaitForAssertion(() => cut.FindComponent<HtmlCodeEditor>().Instance.IsJsUnavailable.ShouldBeTrue());
 
-        cut.Find("textarea").GetAttribute("value").ShouldBe("<p>\n  a\n</p>\n");
-        await cut.Find("textarea").InputAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "<p>\n  ab\n</p>\n" });
+        await cut.Find(".bhe-te-save").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
 
-        changes.ShouldBe(new[] { "﻿<p>\r\n  ab\r\n</p>\r\n" });
+        saved.ShouldBeEmpty();
+        errors.ShouldContain(e => e.Code == EditorErrorCodes.ValueSyncFailed);
     }
 
     [Fact]
-    public async Task F1_14_mixed_line_endings_are_read_only_in_fallback()
+    public void F1_14_mixed_line_endings_are_read_only_in_fallback()
     {
-        var context = new BunitContext();
-        await using var _ = context;
-        context.Services.AddSingleton<IJSRuntime>(new ScriptedJSRuntime((_, _) => new JSException("import failed")));
-        var cut = context.Render<HtmlCodeEditor>(p => p.Add(x => x.Value, "a\r\nb\nc\n"));
+        var cut = Render<HtmlCodeEditor>(p => p.Add(x => x.Value, "a\r\nb\nc\n"));
 
         cut.Find("textarea").HasAttribute("readonly").ShouldBeTrue();
         cut.Markup.ShouldContain(HtmlEditorTexts.Default.MixedLineEndingsReadOnly);
-        await Should.ThrowAsync<InvalidOperationException>(() => cut.InvokeAsync(() => cut.Instance.GetValueAsync()));
+        CreateOptions(ModuleCalls("create").Single()).Value.ShouldBe("a\r\nb\nc\n");
     }
 
     [Fact]

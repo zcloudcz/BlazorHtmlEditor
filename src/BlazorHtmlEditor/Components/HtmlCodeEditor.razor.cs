@@ -23,7 +23,6 @@ public partial class HtmlCodeEditor : IAsyncDisposable
     private DotNetObjectReference<HtmlCodeEditor>? _selfRef;
     private ILogger _logger = NullLogger.Instance;
     private BlazorHtmlEditorOptions _options = new();
-    private IReadOnlyDictionary<string, object>? _fallbackAttributes;
     private Task? _initTask;
 
     private string _lastKnownValue = string.Empty;
@@ -36,6 +35,7 @@ public partial class HtmlCodeEditor : IAsyncDisposable
 
     private bool _ready;
     private bool _jsUnavailable;
+    private bool _createInvoked;
     private bool _loadFailed;
     private bool _disposed;
 
@@ -119,11 +119,15 @@ public partial class HtmlCodeEditor : IAsyncDisposable
 
     internal bool UsesFallbackModule { get; private set; }
 
+    internal event Action? Edited;
+
+    internal bool IsJsUnavailable => _jsUnavailable;
+
     private HtmlEditorTexts T => Texts ?? _options.Texts ?? HtmlEditorTexts.Default;
 
     private string EffectiveAriaLabel => string.IsNullOrEmpty(AriaLabel) ? T.EditorAriaLabel : AriaLabel;
 
-    private bool FallbackReadOnly => ReadOnly || _format.Mixed;
+    private bool FallbackReadOnly => ReadOnly || _format.Mixed || _jsUnavailable;
 
     private bool FillsParent => Height.EndsWith('%');
 
@@ -270,6 +274,7 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         try
         {
             using var stream = large ? new DotNetStreamReference(new MemoryStream(ValueTransport.Encode(value)), leaveOpen: false) : null;
+            _createInvoked = true;
             handle = await module.InvokeAsync<IJSObjectReference?>("create", _instanceId, _root, _host, _textarea, _selfRef, create, stream);
         }
         catch (Exception ex) when (!_disposed)
@@ -310,7 +315,11 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         {
             try
             {
-                await init;
+                await init.WaitAsync(_options.StartupTimeout);
+            }
+            catch (TimeoutException)
+            {
+                throw new TimeoutException($"The editor JavaScript module did not load within {_options.StartupTimeout.TotalSeconds:0.#} s, so the current editor content cannot be read.");
             }
             catch (Exception ex)
             {
@@ -323,22 +332,22 @@ public partial class HtmlCodeEditor : IAsyncDisposable
             throw new ObjectDisposedException(nameof(HtmlCodeEditor));
         }
 
+        if (_handle is null && _jsUnavailable)
+        {
+            throw new InvalidOperationException("The editor JavaScript modules could not be loaded, so the editor content cannot be read or synchronized.");
+        }
+
         return _handle;
     }
 
     public async Task<string> GetValueAsync()
     {
-        if (_initTask is null && !_disposed)
+        if (_initTask is null && !_disposed && !_jsUnavailable)
         {
             return _lastKnownValue;
         }
 
-        var handle = await ReadyHandleAsync();
-        if (handle is null)
-        {
-            throw new InvalidOperationException("The editor JavaScript module is not available, so the current editor content cannot be read.");
-        }
-
+        var handle = await ReadyHandleAsync() ?? throw new InvalidOperationException("The editor JavaScript module is not available.");
         var info = await handle.InvokeAsync<ReadResult>("getInfo");
         return info.Text ?? await PullAsync(handle, "readCurrentStream");
     }
@@ -347,53 +356,35 @@ public partial class HtmlCodeEditor : IAsyncDisposable
 
     public async Task InsertAtCursorAsync(string text)
     {
-        if (ReadOnly || string.IsNullOrEmpty(text) || _disposed)
+        if (ReadOnly || string.IsNullOrEmpty(text) || _disposed || _jsUnavailable)
         {
             return;
         }
 
         var handle = _initTask is null ? null : await ReadyHandleAsync();
-        if (handle is not null)
+        if (handle is not null && await handle.InvokeAsync<bool>("insert", text))
         {
-            if (await handle.InvokeAsync<bool>("insert", text))
-            {
-                await FlushAsync();
-            }
-
-            return;
-        }
-
-        if (_jsUnavailable && !_format.Mixed)
-        {
-            _fallbackText += DocumentFormat.ToTextarea(text);
-            await ApplyFallbackInputAsync(_fallbackText);
-            StateHasChanged();
+            await FlushAsync();
         }
     }
 
     public async Task FocusAsync()
     {
+        if (_jsUnavailable)
+        {
+            return;
+        }
+
         var handle = _initTask is null ? null : await ReadyHandleAsync();
         if (handle is not null)
         {
             await handle.InvokeVoidAsync("focus");
         }
-        else if (_jsUnavailable)
-        {
-            try
-            {
-                await _textarea.FocusAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Focusing the fallback text area failed.");
-            }
-        }
     }
 
     public async Task FormatAsync()
     {
-        if (ReadOnly || _disposed)
+        if (ReadOnly || _disposed || _jsUnavailable)
         {
             return;
         }
@@ -417,7 +408,12 @@ public partial class HtmlCodeEditor : IAsyncDisposable
             return;
         }
 
-        var handle = _initTask is null ? null : await ReadyHandleAsync();
+        if (_initTask is null && !_jsUnavailable)
+        {
+            return;
+        }
+
+        var handle = await ReadyHandleAsync();
         if (handle is null)
         {
             return;
@@ -433,6 +429,17 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         {
             await handle.InvokeVoidAsync("acknowledge", result.Rev);
         }
+    }
+
+    [JSInvokable]
+    public Task OnEdited()
+    {
+        if (!_disposed)
+        {
+            Edited?.Invoke();
+        }
+
+        return Task.CompletedTask;
     }
 
     [JSInvokable]
@@ -622,37 +629,9 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         _jsUnavailable = true;
         _loadFailed = true;
         _handle = null;
-        _fallbackAttributes = new Dictionary<string, object>
-        {
-            ["oninput"] = EventCallback.Factory.Create<ChangeEventArgs>(this, OnFallbackInputAsync),
-        };
-        _logger.LogError(ex, "The editor JavaScript module could not be initialized ({Code}).", code);
+        _logger.LogError(ex, "The editor JavaScript modules could not be loaded ({Code}); the content is shown read-only.", code);
         await OnError.InvokeAsync(new EditorError(code, ex.Message, ex));
         StateHasChanged();
-    }
-
-    private Task OnFallbackInputAsync(ChangeEventArgs e)
-    {
-        _fallbackText = e.Value as string ?? string.Empty;
-        return ApplyFallbackInputAsync(_fallbackText);
-    }
-
-    private async Task ApplyFallbackInputAsync(string textareaValue)
-    {
-        if (_format.Mixed)
-        {
-            return;
-        }
-
-        var restored = _format.Restore(textareaValue);
-        if (string.Equals(restored, _lastKnownValue, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        _lastKnownValue = restored;
-        LastEditUtc = DateTimeOffset.UtcNow;
-        await ValueChanged.InvokeAsync(restored);
     }
 
     private EditorJsOptions BuildOptions()
@@ -863,7 +842,7 @@ public partial class HtmlCodeEditor : IAsyncDisposable
         var handle = _handle;
         var module = _module;
         _handle = null;
-        if (module is not null)
+        if (module is not null && _createInvoked)
         {
             try
             {

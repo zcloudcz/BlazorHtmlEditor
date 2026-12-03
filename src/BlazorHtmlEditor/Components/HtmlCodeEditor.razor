@@ -12,12 +12,15 @@
                       spellcheck="false"
                       autocomplete="off"
                       wrap="@(WordWrap ? "soft" : "off")"
-                      readonly="@FallbackReadOnly"
-                      @attributes="_fallbackAttributes"></textarea>
+                      readonly="@FallbackReadOnly"></textarea>
         }
         <div class="bhe-host" @ref="_host"></div>
     </div>
-    @if (_loadFailed)
+    @if (_jsUnavailable)
+    {
+        <div class="bhe-notice bhe-error" role="alert">@T.EditorUnavailable</div>
+    }
+    else if (_loadFailed)
     {
         <div class="bhe-notice" role="status">@T.EditorLoadFailed</div>
     }

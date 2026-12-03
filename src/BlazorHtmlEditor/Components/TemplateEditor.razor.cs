@@ -133,6 +133,11 @@ public partial class TemplateEditor : IDisposable
             return;
         }
 
+        if (_editor is not null)
+        {
+            _editor.Edited += OnEditorEdited;
+        }
+
         if (ShowPlaceholderPanel)
         {
             StateHasChanged();
@@ -205,6 +210,8 @@ public partial class TemplateEditor : IDisposable
 
         await ValueChanged.InvokeAsync(value);
     }
+
+    private void OnEditorEdited() => CancelDelay();
 
     private void SelectPane(TemplateEditorPane pane) => _pane = pane;
 
@@ -334,6 +341,11 @@ public partial class TemplateEditor : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        if (_editor is not null)
+        {
+            _editor.Edited -= OnEditorEdited;
+        }
+
         CancelDelay();
         CancelPreview();
         GC.SuppressFinalize(this);

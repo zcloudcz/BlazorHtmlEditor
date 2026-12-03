@@ -7,6 +7,7 @@
                 Placeholders="@Samples.Placeholders"
                 PlaceholderSyntax="PlaceholderSyntax.Mustache"
                 PreviewRenderer="@_renderer"
+                DebounceMs="@(Debounce ?? 300)"
                 ShowSaveButton="true"
                 OnSave="OnSave"
                 Height="560px" />
@@ -19,6 +20,9 @@
     private readonly MustachePreviewRenderer _renderer = new(Samples.Placeholders);
     private int _saved;
     private string _savedSha = string.Empty;
+
+    [SupplyParameterFromQuery]
+    public int? Debounce { get; set; }
 
     protected override void OnInitialized() => _renderer.Rendered += () => _ = InvokeAsync(StateHasChanged);
 

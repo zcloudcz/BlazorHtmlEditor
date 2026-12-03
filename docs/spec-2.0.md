@@ -47,7 +47,7 @@ Synchronization:
 - F1.12 Blazor Server: a value of 100 kB round-trips (load, edit, save) with the default SignalR receive limit (32 kB). Values above 16 kB travel from JS to .NET as a stream (`IJSStreamReference` / `DotNetStreamReference`), below directly.
 
 Lifecycle and errors:
-- F1.13 Until Monaco is ready, or if it fails to load, a plain `<textarea>` with the same value is shown and is editable; typing there raises `ValueChanged`. When Monaco becomes ready, it takes over the current textarea value and the textarea disappears.
+- F1.13 Until Monaco is ready, or if it fails to load, a plain `<textarea>` with the same value is shown and is editable; typing there raises `ValueChanged`. When Monaco becomes ready, it takes over the current textarea value and the textarea disappears. Amendment 2026-12-03 (review 2, R2-3, approved in docs/review-2.md): if no JavaScript module of the library can be loaded at all, the fallback textarea is read-only and shows a localized error, `OnError` is raised, and `GetValueAsync`/`FlushAsync` throw (no full-text transfer through Blazor events).
 - F1.14 Fallback textarea reads restore the document line ending style and BOM (F1.1 holds in fallback). A document with mixed line endings is read-only in fallback.
 - F1.15 Disposing the component at any time (incl. during Monaco loading) throws nothing and leaves no editor, model, listener or timer behind.
 - F1.16 Two editors on one page work independently.

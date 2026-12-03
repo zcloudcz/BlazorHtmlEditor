@@ -11,6 +11,8 @@ public sealed class BlazorHtmlEditorOptions
     public HtmlEditorTexts Texts { get; set; } = new();
 
     public long MaxValueBytes { get; set; } = 10 * 1024 * 1024;
+
+    public TimeSpan StartupTimeout { get; set; } = TimeSpan.FromSeconds(5);
 }
 
 public enum EditorTheme

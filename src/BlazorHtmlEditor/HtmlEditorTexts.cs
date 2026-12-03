@@ -10,6 +10,8 @@ public sealed record HtmlEditorTexts
 
     public string EditorLoadFailed { get; init; } = "The code editor could not be loaded. A plain text field is used instead.";
 
+    public string EditorUnavailable { get; init; } = "The editor could not be loaded. The content is shown read-only and changes cannot be saved.";
+
     public string MixedLineEndingsReadOnly { get; init; } = "This document has mixed line endings and is read-only until the code editor is loaded.";
 
     public string MixedLineEndingsWarning { get; init; } = "The document has mixed line endings. The editor uses {0} for the whole document.";

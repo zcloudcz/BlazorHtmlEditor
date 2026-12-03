@@ -95,6 +95,10 @@
   color: var(--bhe-color-warning-text);
 }
 
+.bhe-notice.bhe-error {
+  color: var(--bhe-color-error-text);
+}
+
 .bhe-panel {
   display: flex;
   flex-direction: column;

@@ -44,13 +44,6 @@ internal readonly record struct DocumentFormat(bool Bom, string Eol, bool Mixed)
         return NormalizeToLf(body);
     }
 
-    public string Restore(string textareaValue)
-    {
-        var lf = NormalizeToLf(textareaValue);
-        var body = Eol == "\r\n" ? lf.Replace("\n", "\r\n", StringComparison.Ordinal) : lf;
-        return Bom ? ByteOrderMark + body : body;
-    }
-
     private static string NormalizeToLf(string text)
     {
         if (text.IndexOf('\r') < 0)
