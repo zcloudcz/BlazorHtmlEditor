@@ -4,7 +4,31 @@ Branch `feature/v2`, spec `docs/spec-2.0.md` (2.0-spec.1), brief `docs/dev-brief
 
 ## Test runs
 
-### Phase 2 round 2 (review 2), 2026-12-03, final code at `ce0267f` (later commits change only docs)
+### Phase 2 round 3 (review 3), 2026-12-03, final code at `5b1e1a3` (later commits change only docs)
+
+All runs were network-isolated: `bwrap --dev-bind / / --unshare-net --die-with-parent dotnet test ... -c Release --no-build`, run consecutively on the same build.
+
+| Run | Suite | Result | Duration | Load at start |
+|---|---|---|---|---|
+| unit | `tests/BlazorHtmlEditor.Tests` (Release) | **116 passed, 0 failed** | 2 s | |
+| 1 | `tests/BlazorHtmlEditor.Tests.Playwright` (Release) | **122 passed, 0 failed** | 2 min 50 s | 3.4 |
+| 2 | `tests/BlazorHtmlEditor.Tests.Playwright` (Release) | **122 passed, 0 failed** | 2 min 47 s | 2.1 |
+| 3 | `tests/BlazorHtmlEditor.Tests.Playwright` (Release) | **122 passed, 0 failed** | 3 min 25 s | 2.1 |
+
+Measurements (in-page timers, round 3 series):
+
+| Measurement | run 1 | run 2 | run 3 |
+|---|---|---|---|
+| N3 server: 100 kB `SetValueAsync` → applied / editable | 38 / 49 ms | 42 / 54 ms | 64 / 75 ms |
+| N3 wasm: applied / editable | 123 / 134 ms | 127 / 137 ms | 124 / 135 ms |
+| F3.2 server: keystroke → preview (`DebounceMs` 300) | 805 ms | 805 ms | 803 ms |
+| F3.2 wasm: keystroke → preview (`DebounceMs` 300) | 833 ms | 854 ms | 853 ms |
+| F3.2 server: keystroke → preview (`DebounceMs` 1000) | 1003 ms | 1008 ms | 1007 ms |
+| F3.2 wasm: keystroke → preview (`DebounceMs` 1000) | 1029 ms | 1049 ms | 1029 ms |
+| N3 (review 3) server: undo → preview | 806 ms | 807 ms | 811 ms |
+| N3 (review 3) wasm: undo → preview | 828 ms | 829 ms | 826 ms |
+
+### Phase 2 round 2 (review 2), 2026-12-03 (superseded by round 3), final code at `ce0267f`
 
 All runs were network-isolated: `bwrap --dev-bind / / --unshare-net --die-with-parent dotnet test ... -c Release --no-build`, run consecutively.
 
@@ -111,10 +135,22 @@ Phase 1 reported 77/77 Playwright tests. That was a Debug run only. In Release t
 | N4 | [u] `N4_styles_use_bhe_custom_properties_and_no_ui_framework` (also checks every `--bhe-*` variable is documented in README) | pass |
 | N5 | [u] `N5_no_comments_in_production_code` (C#, Razor, JS, CSS of both packages; the vendored Monaco is excluded). Test names carry rule IDs. Review 1: scope widened to `.csproj/.props/.targets/.mjs/.sh` under `src/` and `eng/`; `N5_comment_scanner_detects_comments_in_every_language`. | pass |
 | T1 | [u] all of the above plus `T1_parameters_have_spec_defaults_and_are_passed_to_js`, `T1_changed_parameters_are_pushed_with_update`, `T1_ReadOnly_is_pushed_to_js_and_fallback_textarea` | pass |
-| T2 | `tests/BlazorHtmlEditor.Tests.Playwright`, 112 tests (96 after review 1, 77 in phase 1) | pass (3× Release isolated, round 2) |
+| T2 | `tests/BlazorHtmlEditor.Tests.Playwright`, 122 tests (112 after review 2, 96 after review 1, 77 in phase 1) | pass (3× Release isolated, round 3) |
 | T3 | `.github/workflows/ci.yml` (build, bUnit, Playwright, pack, consumer check net8.0/net10.0; actions pinned by SHA), `.github/workflows/release.yml` (tag `v*` → `NUGET_API_KEY` push). The consumer check was run locally; the workflows have not run on GitHub yet (nothing pushed). Review 1: [u] `T3_workflows_do_not_persist_credentials_and_pass_the_nuget_key_via_env`. [e2e] `T3_published_server_serves_precompressed_assets_with_content_type`. The consumer check now pins the local package by hash. | pass locally / CI not yet exercised |
 | T4 | `samples/Demo.Server` (`/razor` RazorTemplateEditor with RazorLight, `/html` HtmlCodeEditor), `samples/Demo.Wasm` (`/mustache`, fake renderer). [e2e] `T4_server_demo_renders_razor_template_with_razorlight_preview`, `T4_wasm_demo_renders_mustache_template_with_fake_renderer`. Review 1: [u] `T4_demo_server_only_serves_loopback_clients_by_default`, `T4_demo_server_refuses_remote_requests`, `T4_demo_server_binds_to_localhost_by_default`. | pass |
 | D5 | [u] `D5_AddBlazorHtmlEditorRazorLight_registers_1x_services`, `D5_RazorTemplateEditor_keeps_1x_parameters_and_uses_razor_preview`, `D5_RazorLightPreviewRenderer_renders_model` Review 1: `D5_RazorLightPreviewOptions_AutoRefresh_switches_RazorTemplateEditor_to_manual_refresh`. | pass |
+
+## Review 3 status (`docs/review-3.md`)
+
+| # | Item | Status | Commit | Tests |
+|---|---|---|---|---|
+| N1 | serialized CSS could contain a literal `</style` | **fixed**: every `<` in sanitized stylesheet and style-attribute text is emitted as `\3c ` | `d03b646` | [e2e] `F3_3_serialized_css_cannot_close_the_style_element` (escaped `\3c /style>` in a `<style>` string and in a style attribute: no extra elements, no `<img>`, no requests, a single `</style>`) |
+| N2 | a newer flush/notification invalidated an in-flight `readStream(rev)` | **fixed**: a snapshot handed to .NET is pinned until `readStream` reads it; eviction removes only unpinned snapshots (still at most one unpinned); acknowledgement removes all up to the acknowledged revision | `3ecd869` | [e2e] `F1_12_a_newer_flush_does_not_invalidate_the_read_of_an_older_snapshot` (module level, deterministic), `F1_10_two_flushes_back_to_back_on_a_large_document_both_succeed_with_the_newest_text` (100 kB, `FlushAsync` + `InsertAtCursorAsync` back to back, bound value = newest text) |
+| N3 | preview cancelled by an edit was never rescheduled when the value returned to the reported one | **fixed**: an unchanged-value notification raises `ReportedUnchanged`; `TemplateEditor` reschedules an interrupted preview from the edit timestamp | `3ab4f42` | [u] `F3_2_preview_cancelled_by_an_edit_is_rescheduled_when_the_value_returns_to_the_reported_one`. [e2e] `F3_2_undo_back_to_the_reported_value_still_renders_the_preview` (undo, one render, measured delay in the 800-1100 ms window) |
+| N4 | stale `_createInvoked` after switching to the fallback module | **fixed**: reset whenever a module reference is released | `3ab4f42` | [u] `F1_15_dispose_during_the_fallback_import_after_a_failed_create_sends_no_disposeInstance`. [e2e] `F1_15_unmount_during_the_fallback_import_after_a_failed_create_leaves_no_pending_disposal` (stub `editor.js` whose `create` throws, held `fallback.js`, unmount, `pendingDisposals` 0) |
+| R2-5 remainder | host formatting provider registered before the library loads | **not changed** (accepted as known limitation): documented in README and below | `5b1e1a3` | |
+
+Regression check: the review-3 tests were also run against the code before the N1-N4 fixes (only `src/` stashed). Without the fixes, both bUnit tests and 8 of the 10 Playwright runs failed. The exceptions were the two runs (WASM and Server) of `F1_10_two_flushes_back_to_back...`: the end-to-end race does not trigger reliably, so the module-level N2 test is the one that proves the fix.
 
 ## Review 2 status (`docs/review-2.md`)
 
@@ -182,7 +218,7 @@ None. No spec rule turned out to be impossible or contradictory.
 - JS keeps at most one notification in flight. .NET applies notifications under an async lock, so async `ValueChanged` handlers cannot interleave. An `AsyncLocal` reentrancy guard keeps `FlushAsync` called from inside `ValueChanged` deadlock-free.
 - External writes are a minimal prefix/suffix edit via `pushEditOperations`, adjusted so it never splits CRLF or surrogate pairs. Change events are suppressed in `try/finally`, the edit is undoable, scroll is restored, and Monaco adjusts the cursor.
 - The fallback `<textarea>` is owned by `fallback.js` (the transport core that `editor.js` extends): input, debouncing, EOL/BOM restore and streams. If `editor.js` cannot be imported, `fallback.js` is imported alone with the same protocol. API calls wait for the shared initialization task, so `GetValueAsync` during startup includes text typed before the module loaded. Since review 2 (R2-3, spec F1.13 amendment) there is no Blazor `@oninput` path. If neither module can be imported, the textarea is read-only with a localized error and `GetValueAsync`/`FlushAsync` throw. The startup wait is bounded by `BlazorHtmlEditorOptions.StartupTimeout` (5 s, R2-7); after that the call throws `TimeoutException` instead of returning a possibly stale value.
-- **Snapshots (review 2, R2-2):** JS keeps at most the latest unacknowledged large-value snapshot. A failed delivery drops it, and if a newer edit arrived during the failed call, its notification is rescheduled.
+- **Snapshots (review 2 R2-2, review 3 N2):** JS keeps at most one unpinned large-value snapshot. A snapshot handed to .NET (by a notification or a flush) is pinned until `readStream(rev)` reads it, so a newer flush or notification cannot evict a snapshot .NET is about to read. A failed delivery drops its snapshot, and if a newer edit arrived during the failed call, its notification is rescheduled. Acknowledgement removes every snapshot up to the acknowledged revision.
 - **Edit signal (review 2, R2-8):** the first edit after each notification sends a text-less `OnEdited`. `TemplateEditor` uses it to cancel the pending preview of the older value, and schedules the next preview from the edit timestamp carried with the notification. This works for any `DebounceMs`; with `DebounceMs` ≥ 800 the preview renders as soon as the value arrives.
 - **Lifecycle:** .NET assigns the instance id before `create`. JS registers instances by id, and `disposeInstance(id)` disposes a live instance or marks a pending `create` as cancelled, so it returns `null` and creates nothing.
 
@@ -226,5 +262,6 @@ None. No spec rule turned out to be impossible or contradictory.
 - **AMD window (review 1, item 9, accepted limitation):** while Monaco's AMD modules load (from injecting `loader.js` until `editor.main` and the preloads resolve, typically a few hundred ms on first use), Monaco's `define`/`require` are the page globals. A host script that calls `define` in exactly that window registers into Monaco's loader instead of its own. Separating Monaco's AMD registration from the host loader is rejected for 2.0 (review decision) and should be revisited with the ESM migration; no parallel-host-module test was added.
 - **Dev loop and shared `obj/`:** building Demo.Server and publishing another app in the same configuration in parallel can delete the RCL's build-time `.gz` assets (SDK incremental clean). A running dev server then serves empty `text/javascript`-less responses until it is rebuilt. This was the root cause of review item 15. The test fixture avoids it by publishing both demos sequentially and running from the publish output; developers who run the Playwright tests next to a running dev server of the same configuration need to rebuild that server.
 - **Retry after a failed Monaco load** resets Monaco's AMD module manager, so chunks that had loaded before the failure are loaded and executed again (their CSS may be injected twice).
+- **Formatting gate vs. pre-registered host providers (review 2 R2-5 remainder, accepted in review 3):** the gate wraps only formatting providers registered after the library loaded Monaco. A host page that loaded Monaco itself and registered an `html` document formatting provider (or set up Monaco's html mode) before the first library editor can still format a library model through Monaco's native "Format Document" action (context menu or palette). Library shortcuts stay blocked and `FormatAsync` is unaffected. This is documented in the README.
 - **Monaco's AMD build is deprecated upstream.** The next Monaco upgrade will need an ESM-based loader in `editor.js`.
 - **GitHub Actions** workflows are written and pinned by SHA but have not run (nothing pushed).
