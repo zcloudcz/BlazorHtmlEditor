@@ -4,7 +4,29 @@ Branch `feature/v2`, spec `docs/spec-2.0.md` (2.0-spec.1), brief `docs/dev-brief
 
 ## Test runs
 
-### Phase 2 (review 1), 2026-12-03, final code at `a19b66e` (later commits change only docs)
+### Phase 2 round 2 (review 2), 2026-12-03, final code at `ce0267f` (later commits change only docs)
+
+All runs were network-isolated: `bwrap --dev-bind / / --unshare-net --die-with-parent dotnet test ... -c Release --no-build`, run consecutively.
+
+| Run | Suite | Result | Duration | Load at start |
+|---|---|---|---|---|
+| unit | `tests/BlazorHtmlEditor.Tests` (Release) | **114 passed, 0 failed** | 3 s | |
+| 1 | `tests/BlazorHtmlEditor.Tests.Playwright` (Release) | **112 passed, 0 failed** | 3 min 47 s | 6.1 |
+| 2 | `tests/BlazorHtmlEditor.Tests.Playwright` (Release) | **112 passed, 0 failed** | 4 min 35 s | 6.4 |
+| 3 | `tests/BlazorHtmlEditor.Tests.Playwright` (Release) | **112 passed, 0 failed** | 4 min 6 s | 8.0 |
+
+A first Release series on `bee5e1c` gave 112/112, 112/112 and 111/112. The one failure was the new R2-1 test on Server: its helper waited for the iframe `load` event after re-assigning `srcdoc`, and that event can be missed when the same frame re-navigates. The product output was correct (the `srcdoc` matched). `ce0267f` makes both preview helpers wait for the new document's `readyState` and content instead; the series above was then run again from scratch.
+
+Measurements (in-page timers, round 2 final series):
+
+| Measurement | run 1 | run 2 | run 3 |
+|---|---|---|---|
+| N3 server: 100 kB `SetValueAsync` → applied / editable | 128 / 142 ms | 88 / 104 ms | 210 / 263 ms |
+| N3 wasm: applied / editable | 207 / 230 ms | 203 / 223 ms | 450 / 480 ms |
+| F3.2 server / wasm: last keystroke → preview (`DebounceMs` 300) | 802 / 822 ms | 803 / 821 ms | 802 / 874 ms |
+| F3.2 server / wasm: last keystroke → preview (`DebounceMs` 1000) | 1005 / 1033 ms | 1007 / 1030 ms | 1004 / 1025 ms |
+
+### Phase 2 round 1 (review 1), 2026-12-03 (superseded by round 2), final code at `a19b66e` (later commits change only docs)
 
 All runs were network-isolated: `bwrap --dev-bind / / --unshare-net --die-with-parent dotnet test ...`. The machine has docker veth churn and other workloads (load average shown); the Playwright fixture publishes both demos with `--no-restore`, so no network is needed.
 
@@ -89,10 +111,27 @@ Phase 1 reported 77/77 Playwright tests. That was a Debug run only. In Release t
 | N4 | [u] `N4_styles_use_bhe_custom_properties_and_no_ui_framework` (also checks every `--bhe-*` variable is documented in README) | pass |
 | N5 | [u] `N5_no_comments_in_production_code` (C#, Razor, JS, CSS of both packages; the vendored Monaco is excluded). Test names carry rule IDs. Review 1: scope widened to `.csproj/.props/.targets/.mjs/.sh` under `src/` and `eng/`; `N5_comment_scanner_detects_comments_in_every_language`. | pass |
 | T1 | [u] all of the above plus `T1_parameters_have_spec_defaults_and_are_passed_to_js`, `T1_changed_parameters_are_pushed_with_update`, `T1_ReadOnly_is_pushed_to_js_and_fallback_textarea` | pass |
-| T2 | `tests/BlazorHtmlEditor.Tests.Playwright`, 96 tests (77 in phase 1) | pass (3× Release + 1× Debug, isolated) |
+| T2 | `tests/BlazorHtmlEditor.Tests.Playwright`, 112 tests (96 after review 1, 77 in phase 1) | pass (3× Release isolated, round 2) |
 | T3 | `.github/workflows/ci.yml` (build, bUnit, Playwright, pack, consumer check net8.0/net10.0; actions pinned by SHA), `.github/workflows/release.yml` (tag `v*` → `NUGET_API_KEY` push). The consumer check was run locally; the workflows have not run on GitHub yet (nothing pushed). Review 1: [u] `T3_workflows_do_not_persist_credentials_and_pass_the_nuget_key_via_env`. [e2e] `T3_published_server_serves_precompressed_assets_with_content_type`. The consumer check now pins the local package by hash. | pass locally / CI not yet exercised |
 | T4 | `samples/Demo.Server` (`/razor` RazorTemplateEditor with RazorLight, `/html` HtmlCodeEditor), `samples/Demo.Wasm` (`/mustache`, fake renderer). [e2e] `T4_server_demo_renders_razor_template_with_razorlight_preview`, `T4_wasm_demo_renders_mustache_template_with_fake_renderer`. Review 1: [u] `T4_demo_server_only_serves_loopback_clients_by_default`, `T4_demo_server_refuses_remote_requests`, `T4_demo_server_binds_to_localhost_by_default`. | pass |
 | D5 | [u] `D5_AddBlazorHtmlEditorRazorLight_registers_1x_services`, `D5_RazorTemplateEditor_keeps_1x_parameters_and_uses_razor_preview`, `D5_RazorLightPreviewRenderer_renders_model` Review 1: `D5_RazorLightPreviewOptions_AutoRefresh_switches_RazorTemplateEditor_to_manual_refresh`. | pass |
+
+## Review 2 status (`docs/review-2.md`)
+
+| # | Item | Status | Commit | Tests |
+|---|---|---|---|---|
+| R2-1 | preview sanitizer: frameset, srcset, escaped CSS | **fixed** | `e5ea6f6`, `ce0267f` | [e2e] `F3_3_frameset_input_renders_and_escaped_css_urls_issue_no_request` (frameset renders an empty body; `\75 rl(` relative URLs in attribute and `<style>`, `image-set` strings: zero requests; `data:` srcset candidate kept); `F3_3_preview_wrapper_cannot_be_escaped_and_issues_no_request` updated (data candidate kept) |
+| R2-2 | snapshot retention | **fixed** | `75d9b07` | [e2e] `F1_12_failed_deliveries_keep_at_most_one_snapshot_and_the_newer_edit_is_delivered` (100 kB, injected `ValueChanged` failure, max `__bheStats().snapshots` = 1, newer edit delivered, 0 snapshots afterwards) |
+| R2-3 | total JS failure is read-only (spec F1.13 amended) | **fixed** | `c507ac2` | [u] `F1_13_amended_without_any_js_module_the_textarea_is_read_only_with_an_error`, `F1_13_amended_template_editor_save_stops_when_no_js_module_loads`, `F1_9_GetValueAsync_throws_when_no_editor_module_can_be_loaded`. [e2e] `F1_13_amended_textarea_is_read_only_with_an_error_when_no_module_loads` |
+| R2-4 | test gate removed from production | **fixed** | `75d9b07` | gate-free tests below (R2-6); `__bheStats()` remains read-only |
+| R2-5 | format gate must not affect host Monaco | **fixed** | `22b9c37` | [e2e] `F1_5_host_monaco_editor_can_still_format_while_the_library_editor_cannot` (host editor formats via its shortcut and the action; library editor ignores Shift+Alt+F, Ctrl+Shift+I and the action; `FormatAsync` still formats), `F1_5_native_format_shortcuts_do_nothing_and_FormatAsync_still_formats` |
+| R2-6 | dispose before registration remembered | **fixed** | `75d9b07`, `c507ac2` | [e2e] `F1_15_dispose_before_or_while_the_create_stream_is_held_creates_nothing` (held stream, dispose before registration, failing stream; all counters back to 0), `F1_15_unmount_while_the_module_response_is_held_leaves_nothing_behind` (route-held `editor.js`). [u] `F1_15_dispose_before_create_was_invoked_does_not_call_disposeInstance`. Test approach: deviation 18 |
+| R2-7 | `GetValueAsync` while the first import hangs | **fixed** (timeout and throw) | `c507ac2` | [u] `F1_9_GetValueAsync_throws_after_the_startup_timeout_while_the_import_hangs`. [e2e] `F1_9_GetValueAsync_throws_after_the_startup_timeout_while_editor_js_hangs`, `F1_9_GetValueAsync_during_startup_returns_text_typed_before_the_module_loaded` |
+| R2-8 | preview due time from the edit, newer edit cancels | **fixed** | `c507ac2` | [u] `F3_2_a_newer_unreported_edit_cancels_the_pending_preview_of_the_older_value`. [e2e] `F3_2_preview_time_follows_the_edit_for_a_1000_ms_debounce` (1003-1049 ms), `F3_2_an_edit_after_the_notification_cancels_the_preview_of_the_older_value` (one render, newest text) |
+| R2-9 | demo Razor page enabled only in Development or with opt-in | **fixed** | `bee5e1c` | [u] `T4_demo_razor_page_is_disabled_outside_development_without_opt_in`. README: never behind a reverse proxy |
+| R2-10 | README: one initial render with `AutoRefresh=false` | **fixed** | `bee5e1c` | docs |
+
+Not accepted in review 2 (unchanged, recorded): item 9 remainder (AMD binding to a concrete `AMDLoader`, unknown-version reuse), item 14 remainder (comment-test regex, `env` binding assertion), item 15 `Content-Encoding` assertion, item 16 N3 WASM 1259 ms under load 21.
 
 ## Review 1 status (`docs/review-1.md`)
 
