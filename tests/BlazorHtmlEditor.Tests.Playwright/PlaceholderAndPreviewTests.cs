@@ -14,6 +14,7 @@ public class PlaceholderAndPreviewTests : EditorPageTest
     public async Task F2_1_panel_groups_searches_and_inserts_at_cursor_with_focus_back(string host)
     {
         var page = await OpenAsync(host, Harness("<p></p>", "placeholders=true&panel=true"));
+        await page.WaitForFunctionAsync("() => Number(document.querySelector('#render-count').textContent) >= 1");
 
         (await page.Locator(".bhe-panel-group-title").AllTextContentsAsync()).ShouldBe(new[] { "Customer", "Invoice", "Other" });
 
@@ -76,7 +77,6 @@ public class PlaceholderAndPreviewTests : EditorPageTest
         var page = await OpenAsync(host, Harness("{{Customer.Name}} {{Nope}} {{#if paid}}x{{else}}y{{/if}} {{^empty}}{{/empty}}", "placeholders=true"));
 
         await page.WaitForFunctionAsync("() => monaco.editor.getModelMarkers({}).length > 0");
-        await page.WaitForTimeoutAsync(700);
         var markers = await page.EvaluateAsync<string[]>("() => monaco.editor.getModelMarkers({}).map(m => m.severity + ':' + m.message + ':' + m.startColumn + '-' + m.endColumn)");
         markers.ShouldBe(new[] { "4:Unknown placeholder: Nope:19-27" });
 
@@ -92,7 +92,6 @@ public class PlaceholderAndPreviewTests : EditorPageTest
         var page = await OpenAsync(host, Harness("<p>@Model.Customer.Name</p> <b>@Model.Nope</b>", "placeholders=true&syntax=razor&lang=razor"));
 
         await page.WaitForFunctionAsync("() => monaco.editor.getModelMarkers({}).length > 0");
-        await page.WaitForTimeoutAsync(700);
         var markers = await page.EvaluateAsync<string[]>("() => monaco.editor.getModelMarkers({}).map(m => m.message)");
         markers.ShouldBe(new[] { "Unknown placeholder: Nope" });
     }
@@ -117,17 +116,10 @@ public class PlaceholderAndPreviewTests : EditorPageTest
             </body></html>
             """;
 
-        await page.Locator("#preview-input").FillAsync(evil);
-        await page.Locator("#apply-preview").ClickAsync();
-        var frame = page.FrameLocator("iframe.bhe-preview-iframe");
-        await Expect(frame.Locator("#ok")).ToHaveTextAsync("Visible text");
-        await page.WaitForTimeoutAsync(1500);
+        await ShowPreviewAsync(page, evil);
 
-        FinishedRequests.ShouldNotContain(u => u.Contains("canary"));
-        var attempts = Requests.Where(u => u.Contains("canary")).ToList();
-        FailedRequests.Where(f => f.Url.Contains("canary")).Select(f => f.Url).OrderBy(u => u).ShouldBe(attempts.OrderBy(u => u));
-        FailedRequests.Where(f => f.Url.Contains("canary")).ShouldAllBe(f => f.Error == "csp");
-        attempts.ShouldNotContain(u => u.Contains("canary-fetch") || u.Contains("canary-script") || u.Contains("canary-refresh"));
+        Requests.ShouldNotContain(u => u.Contains("canary"));
+        FailedRequests.ShouldNotContain(f => f.Url.Contains("canary"));
         (await page.TitleAsync()).ShouldBe(title);
         var iframe = page.Locator("iframe.bhe-preview-iframe");
         (await iframe.GetAttributeAsync("sandbox")).ShouldBe(string.Empty);
@@ -137,6 +129,65 @@ public class PlaceholderAndPreviewTests : EditorPageTest
         srcdoc.ShouldContain("default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:");
         srcdoc.ShouldContain("<base target=\"_blank\">");
         srcdoc.ShouldNotContain("canary-refresh");
+    }
+
+    private static async Task ShowPreviewAsync(IPage page, string html)
+    {
+        await page.Locator("#preview-input").FillAsync(html);
+        await page.Locator("#apply-preview").ClickAsync();
+        var frame = page.FrameLocator("iframe.bhe-preview-iframe");
+        await Expect(frame.Locator("#ok")).ToHaveTextAsync("Visible text");
+        var srcdocFrame = page.Frames.First(f => f.Url == "about:srcdoc");
+        await srcdocFrame.WaitForLoadStateAsync(LoadState.Load);
+    }
+
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public async Task F3_3_preview_wrapper_cannot_be_escaped_and_issues_no_request(string host)
+    {
+        var page = await OpenAsync(host, "/preview", waitReady: false);
+        var url = page.Url;
+        var title = await page.TitleAsync();
+        const string evil = """
+            <!DOCTYPE html PUBLIC "-//x//"><img src=/canary-doctype-a>" "x"><img src=/canary-doctype-b>">
+            <img src="/canary-before-head.png"><b>before head</b>
+            <html lang="cs"><head>
+            <meta http-equiv="Content-Security-Policy" content="default-src *; img-src *">
+            <meta http-equiv="refresh" content="0;url=/canary-refresh">
+            <meta http-equiv="Set-Cookie" content="x=1">
+            <base href="/canary-base/">
+            <base target="_self">
+            </head><body background="/canary-background.png">
+            <p id="ok">Visible text</p>
+            <iframe src="/canary-iframe"></iframe>
+            <iframe srcdoc="<img src=/canary-nested>"></iframe>
+            <object data="/canary-object"></object><embed src="/canary-embed">
+            <video poster="/canary-poster" src="/canary-video"><source src="/canary-source"></video>
+            <img srcset="/canary-srcset 2x, data:image/gif;base64,R0lGODlhAQABAAAAACw= 1x">
+            <img id="kept" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+            <svg><image href="/canary-svg-image"></image><use href="/canary-use#x"></use></svg>
+            <div style="background: url('/canary-style-attr')">styled</div>
+            <style>@font-face { font-family: x; src: url(/canary-font.woff); } .y { background-image: url("/canary-style") }</style>
+            <a href="/canary-link" ping="/canary-ping">link</a>
+            <form action="/canary-form"><button formaction="/canary-formaction">go</button></form>
+            </body></html>
+            """;
+
+        await ShowPreviewAsync(page, evil);
+
+        Requests.ShouldNotContain(u => u.Contains("canary"));
+        FailedRequests.ShouldNotContain(f => f.Url.Contains("canary"));
+        page.Url.ShouldBe(url);
+        (await page.TitleAsync()).ShouldBe(title);
+        page.Frames.Where(f => f != page.MainFrame).ShouldAllBe(f => f.Url == "about:srcdoc");
+        var srcdoc = await page.Locator("iframe.bhe-preview-iframe").EvaluateAsync<string>("f => f.srcdoc");
+        srcdoc.ShouldStartWith("<!DOCTYPE html>\n<html lang=\"cs\"><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:\"><base target=\"_blank\">");
+        srcdoc.Split("<base").Length.ShouldBe(2);
+        srcdoc.Split("http-equiv").Length.ShouldBe(2);
+        srcdoc.ShouldNotContain("<iframe");
+        srcdoc.ShouldContain("before head");
+        srcdoc.ShouldContain("id=\"kept\" src=\"data:image/gif;base64,R0lGODlhAQABAAAAACw=\"");
+        srcdoc.ShouldNotContain("srcset");
     }
 
     [Theory]
@@ -169,9 +220,10 @@ public class PlaceholderAndPreviewTests : EditorPageTest
         await Expect(frame.Locator("body")).ToContainTextAsync("Dear Jane Doe");
         await CursorToEndAsync(page);
         await page.Keyboard.TypeAsync("<p id=\"late\">{{Invoice.Number}}</p>");
-        await Expect(frame.Locator("#late")).ToHaveTextAsync("2026-0042", new() { Timeout = 5000 });
+        await Expect(frame.Locator("#late")).ToHaveTextAsync("2026-0042");
 
         await page.Locator(".bhe-te-phone").ClickAsync();
+        await Expect(page.Locator("iframe.bhe-preview-iframe")).ToHaveAttributeAsync("style", "width:375px");
         (await page.Locator("iframe.bhe-preview-iframe").BoundingBoxAsync())!.Width.ShouldBe(375, 1);
     }
 
