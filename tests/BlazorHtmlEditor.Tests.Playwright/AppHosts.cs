@@ -153,7 +153,7 @@ public sealed class AppHosts : IAsyncLifetime
             psi.ArgumentList.Add(arg);
         }
 
-        psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+        psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         psi.Environment["Logging__LogLevel__Default"] = "Warning";
         _server = Process.Start(psi)!;
         _server.OutputDataReceived += (_, e) => Append(e.Data);

@@ -1,6 +1,14 @@
 @page "/razor"
+@inject IHostEnvironment Environment
+@inject IConfiguration Configuration
 
 <PageTitle>Razor template editor</PageTitle>
+
+@if (!DemoAccess.RazorEnabled(Environment, Configuration))
+{
+    <p id="razor-disabled">The Razor demo compiles C# typed into the browser. It is enabled only when ASPNETCORE_ENVIRONMENT=Development or BHE_DEMO_ALLOW_REMOTE=1.</p>
+    return;
+}
 
 <div style="height: 80vh">
     <RazorTemplateEditor TModel="SampleModel"

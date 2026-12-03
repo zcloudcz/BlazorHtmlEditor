@@ -85,7 +85,7 @@ Works offline because Monaco ships inside the package (`MonacoSource.Local`, the
 
 Methods:
 
-- `GetValueAsync()` returns the current editor content, even while a `ValueChanged` notification is still pending. Called during startup, it waits for the JavaScript instance, so text typed into the plain text area before the module loaded is included. It throws if JavaScript fails, or if no editor module could be loaded at all; it never returns a stale value.
+- `GetValueAsync()` returns the current editor content, even while a `ValueChanged` notification is still pending. Called during startup, it waits for the JavaScript instance (at most `StartupTimeout`, default 5 s, then it throws `TimeoutException`), so text typed into the plain text area before the module loaded is included. It throws if JavaScript fails, or if no editor module could be loaded at all; it never returns a stale value.
 - `SetValueAsync(string)` replaces the content as an external write. It does not raise `ValueChanged`.
 - `InsertAtCursorAsync(string)` and `FormatAsync()` are user edits: they raise `ValueChanged`, and do nothing when `ReadOnly`.
 - `FlushAsync()` sends a pending `ValueChanged` immediately and throws if the value cannot be transferred (for example when it exceeds `MaxValueBytes`). Call it before saving; `TemplateEditor` aborts Save and raises `OnError` in that case.
@@ -95,9 +95,9 @@ Binding rules: a parent re-render that passes back the value the editor reported
 
 If a document has mixed line endings, the editor uses the dominant style for the whole document and raises `OnWarning` with code `MixedLineEndings`.
 
-Until Monaco is ready, or if it fails to load, a plain `<textarea>` with the same value is shown and is editable. It is driven by the small `fallback.js` module with the same transport as Monaco (debounced notifications, streams above 16 kB), which is also used on its own if `editor.js` cannot be imported. When Monaco becomes ready it takes over the textarea's current value. Documents with mixed line endings are read-only in the textarea.
+Until Monaco is ready, or if it fails to load, a plain `<textarea>` with the same value is shown and is editable. It is driven by the small `fallback.js` module with the same transport as Monaco (debounced notifications, streams above 16 kB), which is also used on its own if `editor.js` cannot be imported. When Monaco becomes ready it takes over the textarea's current value. Documents with mixed line endings are read-only in the textarea. If neither `editor.js` nor `fallback.js` can be loaded, the textarea is read-only with a visible error (`HtmlEditorTexts.EditorUnavailable`), `OnError` is raised and `GetValueAsync`/`FlushAsync` throw, so a host cannot save a value the editor could not synchronize.
 
-Formatting happens only through `FormatAsync`: the editor removes Monaco's format shortcuts (Shift+Alt+F, Ctrl+Shift+I, Ctrl+K Ctrl+F) and its format providers produce edits only while `FormatAsync` runs.
+Formatting of the library's editors happens only through `FormatAsync`: each library editor overrides the format shortcuts (Shift+Alt+F, Ctrl+Shift+I, Ctrl+K Ctrl+F) on its own instance, and format providers produce edits for library-owned models only while `FormatAsync` runs. Monaco editors created by the host application on the same page are not affected.
 
 Accessibility: Ctrl+M toggles whether Tab moves focus out of the editor (Monaco's tab focus mode). A hint below the editor says so.
 
@@ -130,7 +130,7 @@ public interface ITemplatePreviewRenderer { Task<PreviewResult> RenderAsync(stri
 public sealed record PreviewResult(string Html, IReadOnlyList<string> Errors);
 ```
 
-Register a renderer in DI or pass `PreviewRenderer`. Without one, the preview pane is hidden. The preview refreshes 800 ms after the last keystroke (measured from the edit in the browser, not from the debounced notification) and on Refresh; set `AutoRefreshPreview="false"` to refresh only on the button. Only the latest request is ever shown, even if an older renderer ignores cancellation. Renderer errors and exceptions are listed above the preview, and the editor keeps working.
+Register a renderer in DI or pass `PreviewRenderer`. Without one, the preview pane is hidden. The preview refreshes 800 ms after the last keystroke (measured from the edit in the browser, not from the debounced notification) and on Refresh; set `AutoRefreshPreview="false"` to refresh only on the button (the initial render still happens once). A new keystroke cancels a pending refresh of an older value. Only the latest request is ever shown, even if an older renderer ignores cancellation. Renderer errors and exceptions are listed above the preview, and the editor keeps working.
 
 `PreviewFrame` renders HTML in `<iframe sandbox="" referrerpolicy="no-referrer">` via `srcdoc`. The document is rebuilt from a fixed `<!DOCTYPE html>` wrapper whose `<head>` starts with an injected CSP `default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:` and `<base target="_blank">`. The template's own doctype, `<base>` and `meta[http-equiv]` (CSP, refresh, ...) are dropped, as are scripts, frames, objects, links, event handlers and every URL (attribute, `srcset`, CSS `url()`, `@import`) that is not `https:` or `data:`. Scripts never run and no fetch, XHR or CSS import is even attempted.
 
@@ -222,9 +222,9 @@ RazorLight compiles templates at runtime, so the host app needs `PreserveCompila
 
 A Razor template is C# code. `BlazorHtmlEditor.RazorLight` compiles and runs every template it previews, with the full permissions of the server process (file system, network, environment, database connections). Only let **trusted authors** (developers or administrators of the application) edit Razor templates. Never expose the Razor editor or the RazorLight preview to end users, tenants or anonymous visitors; for user-editable templates use a logic-less syntax such as Mustache with a renderer that cannot execute code, as `samples/Demo.Wasm` shows.
 
-`samples/Demo.Server` follows this rule: it binds to `http://localhost:5000` and refuses every non-loopback request with 403 unless `BHE_DEMO_ALLOW_REMOTE=1` is set.
+`samples/Demo.Server` follows this rule: it binds to `http://localhost:5000`, refuses every non-loopback request with 403 unless `BHE_DEMO_ALLOW_REMOTE=1` is set, and enables the Razor page only when `ASPNETCORE_ENVIRONMENT=Development` or `BHE_DEMO_ALLOW_REMOTE=1`. Never put the demo behind a reverse proxy: the proxy connects from loopback, so every visitor would pass the local-only check.
 
-Memory: RazorLight loads every distinct compiled template into a new assembly that cannot be unloaded, so a long editing session with live preview grows the server's memory with every refresh. Mitigations: `AddBlazorHtmlEditorRazorLight(preview: o => o.AutoRefresh = false)` (or `RazorTemplateEditor AutoRefreshPreview="false"`) renders only on the Refresh button, and long-running hosts should recycle periodically. Rendering in a separate process is out of scope for 2.0.
+Memory: RazorLight loads every distinct compiled template into a new assembly that cannot be unloaded, so a long editing session with live preview grows the server's memory with every refresh. Mitigations: `AddBlazorHtmlEditorRazorLight(preview: o => o.AutoRefresh = false)` (or `RazorTemplateEditor AutoRefreshPreview="false"`) renders only on the Refresh button (one initial render still happens when the editor opens), and long-running hosts should recycle periodically. Rendering in a separate process is out of scope for 2.0.
 
 ## Development
 
