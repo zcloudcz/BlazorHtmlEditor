@@ -246,9 +246,13 @@ export class TextInstance {
   }
 
   keepSnapshot(rev, text) {
-    this.snapshots.clear();
+    for (const [key, entry] of Array.from(this.snapshots.entries())) {
+      if (!entry.pinned) {
+        this.snapshots.delete(key);
+      }
+    }
     if (text !== undefined) {
-      this.snapshots.set(rev, text);
+      this.snapshots.set(rev, { text, pinned: true });
     }
   }
 
@@ -286,7 +290,8 @@ export class TextInstance {
     if (snapshot === undefined) {
       throw new Error(`Revision ${rev} is not available.`);
     }
-    return encoder.encode(snapshot);
+    snapshot.pinned = false;
+    return encoder.encode(snapshot.text);
   }
 
   readCurrentStream() {

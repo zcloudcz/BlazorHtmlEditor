@@ -16,6 +16,7 @@
     <button id="load-sample" @onclick="() => _value = Samples.Email">Load e-mail sample</button>
     <button id="load-large" @onclick="() => _value = Samples.Large(100_000)">Load 100 kB</button>
     <button id="set-large" @onclick="SetLargeAsync">SetValueAsync(100 kB)</button>
+    <button id="flush-insert" @onclick="FlushThenInsertAsync">FlushAsync + InsertAtCursorAsync(JSON)</button>
 </div>
 
 <HtmlCodeEditor @ref="_editor"
@@ -150,6 +151,23 @@
         try
         {
             _get = await _editor!.GetValueAsync();
+            _getError = null;
+        }
+        catch (Exception ex)
+        {
+            _getError = ex.GetType().Name;
+        }
+
+        _ops++;
+    }
+
+    private async Task FlushThenInsertAsync()
+    {
+        try
+        {
+            var first = _editor!.FlushAsync();
+            await _editor.InsertAtCursorAsync(Samples.FromJson(_json));
+            await first;
             _getError = null;
         }
         catch (Exception ex)
