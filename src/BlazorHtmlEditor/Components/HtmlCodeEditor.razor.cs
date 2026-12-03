@@ -121,6 +121,8 @@ public partial class HtmlCodeEditor : IAsyncDisposable
 
     internal event Action? Edited;
 
+    internal event Action? ReportedUnchanged;
+
     internal bool IsJsUnavailable => _jsUnavailable;
 
     private HtmlEditorTexts T => Texts ?? _options.Texts ?? HtmlEditorTexts.Default;
@@ -524,6 +526,7 @@ public partial class HtmlCodeEditor : IAsyncDisposable
             LastEditUtc = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Math.Max(0, sinceEditMs));
             if (string.Equals(text, _lastKnownValue, StringComparison.Ordinal))
             {
+                ReportedUnchanged?.Invoke();
                 return true;
             }
 
@@ -887,6 +890,7 @@ public partial class HtmlCodeEditor : IAsyncDisposable
     {
         var module = _module;
         _module = null;
+        _createInvoked = false;
         if (module is null)
         {
             return;

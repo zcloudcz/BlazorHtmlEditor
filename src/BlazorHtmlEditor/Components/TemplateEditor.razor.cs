@@ -23,6 +23,7 @@ public partial class TemplateEditor : IDisposable
     private ILogger _logger = NullLogger.Instance;
     private bool _disposed;
     private bool _manualRefresh;
+    private bool _previewInterrupted;
 
     [Inject]
     private IServiceProvider Services { get; set; } = default!;
@@ -136,6 +137,7 @@ public partial class TemplateEditor : IDisposable
         if (_editor is not null)
         {
             _editor.Edited += OnEditorEdited;
+            _editor.ReportedUnchanged += OnEditorReportedUnchanged;
         }
 
         if (ShowPlaceholderPanel)
@@ -211,7 +213,23 @@ public partial class TemplateEditor : IDisposable
         await ValueChanged.InvokeAsync(value);
     }
 
-    private void OnEditorEdited() => CancelDelay();
+    private void OnEditorEdited()
+    {
+        if (_delayCts is not null)
+        {
+            _previewInterrupted = true;
+        }
+
+        CancelDelay();
+    }
+
+    private void OnEditorReportedUnchanged()
+    {
+        if (_previewInterrupted)
+        {
+            SchedulePreview(_editor?.LastEditUtc);
+        }
+    }
 
     private void SelectPane(TemplateEditorPane pane) => _pane = pane;
 
@@ -225,6 +243,7 @@ public partial class TemplateEditor : IDisposable
         }
 
         CancelDelay();
+        _previewInterrupted = false;
         var delay = TimeSpan.FromMilliseconds(Math.Max(0, PreviewDelayMs));
         if (editedAt is { } at)
         {
@@ -344,6 +363,7 @@ public partial class TemplateEditor : IDisposable
         if (_editor is not null)
         {
             _editor.Edited -= OnEditorEdited;
+            _editor.ReportedUnchanged -= OnEditorReportedUnchanged;
         }
 
         CancelDelay();
