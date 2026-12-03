@@ -22,6 +22,7 @@ public partial class TemplateEditor : IDisposable
     private BlazorHtmlEditorOptions _options = new();
     private ILogger _logger = NullLogger.Instance;
     private bool _disposed;
+    private bool _manualRefresh;
 
     [Inject]
     private IServiceProvider Services { get; set; } = default!;
@@ -64,6 +65,9 @@ public partial class TemplateEditor : IDisposable
 
     [Parameter]
     public int PreviewDelayMs { get; set; } = 800;
+
+    [Parameter]
+    public bool AutoRefreshPreview { get; set; } = true;
 
     [Parameter]
     public TemplateEditorPane InitialPane { get; set; } = TemplateEditorPane.Code;
@@ -116,7 +120,7 @@ public partial class TemplateEditor : IDisposable
                 _value = value;
                 if (!first)
                 {
-                    SchedulePreview();
+                    SchedulePreview(null);
                 }
             }
         }
@@ -147,9 +151,23 @@ public partial class TemplateEditor : IDisposable
         CancelDelay();
         if (_editor is not null)
         {
-            await _editor.FlushAsync();
+            _manualRefresh = true;
+            try
+            {
+                await _editor.FlushAsync();
+            }
+            catch (Exception ex)
+            {
+                await ReportFlushFailureAsync(ex);
+                return;
+            }
+            finally
+            {
+                _manualRefresh = false;
+            }
         }
 
+        CancelDelay();
         await RenderPreviewAsync(_value);
     }
 
@@ -157,16 +175,34 @@ public partial class TemplateEditor : IDisposable
     {
         if (_editor is not null)
         {
-            await _editor.FlushAsync();
+            try
+            {
+                await _editor.FlushAsync();
+            }
+            catch (Exception ex)
+            {
+                await ReportFlushFailureAsync(ex);
+                return;
+            }
         }
 
         await OnSave.InvokeAsync(_value);
     }
 
+    private async Task ReportFlushFailureAsync(Exception ex)
+    {
+        _logger.LogError(ex, "Flushing the editor before save or refresh failed.");
+        await OnError.InvokeAsync(new EditorError(EditorErrorCodes.ValueSyncFailed, ex.Message, ex));
+    }
+
     private async Task OnEditorChangedAsync(string value)
     {
         _value = value;
-        SchedulePreview();
+        if (!_manualRefresh)
+        {
+            SchedulePreview(_editor?.LastEditUtc);
+        }
+
         await ValueChanged.InvokeAsync(value);
     }
 
@@ -174,17 +210,23 @@ public partial class TemplateEditor : IDisposable
 
     private void SelectDevice(PreviewDevice device) => _device = device;
 
-    private void SchedulePreview()
+    private void SchedulePreview(DateTimeOffset? editedAt)
     {
-        if (!HasPreview || _disposed)
+        if (!HasPreview || _disposed || !AutoRefreshPreview)
         {
             return;
         }
 
         CancelDelay();
+        var delay = TimeSpan.FromMilliseconds(Math.Max(0, PreviewDelayMs));
+        if (editedAt is { } at)
+        {
+            delay -= DateTimeOffset.UtcNow - at;
+        }
+
         var cts = new CancellationTokenSource();
         _delayCts = cts;
-        _ = DelayedPreviewAsync(cts.Token);
+        _ = DelayedPreviewAsync(delay < TimeSpan.Zero ? TimeSpan.Zero : delay, cts.Token);
     }
 
     private void CancelDelay()
@@ -198,11 +240,11 @@ public partial class TemplateEditor : IDisposable
         }
     }
 
-    private async Task DelayedPreviewAsync(CancellationToken token)
+    private async Task DelayedPreviewAsync(TimeSpan delay, CancellationToken token)
     {
         try
         {
-            await Task.Delay(Math.Max(0, PreviewDelayMs), token);
+            await Task.Delay(delay, token);
         }
         catch (OperationCanceledException)
         {
@@ -226,8 +268,8 @@ public partial class TemplateEditor : IDisposable
         }
 
         var seq = ++_previewSeq;
-        _previewCts?.Cancel();
-        var cts = new CancellationTokenSource();
+        CancelPreview();
+        using var cts = new CancellationTokenSource();
         _previewCts = cts;
 
         PreviewResult? result = null;
@@ -244,6 +286,13 @@ public partial class TemplateEditor : IDisposable
         {
             _logger.LogError(ex, "Preview rendering failed.");
             failure = string.Format(System.Globalization.CultureInfo.InvariantCulture, T.PreviewFailed, ex.Message);
+        }
+        finally
+        {
+            if (ReferenceEquals(_previewCts, cts))
+            {
+                _previewCts = null;
+            }
         }
 
         if (seq != _previewSeq || _disposed)
@@ -264,11 +313,29 @@ public partial class TemplateEditor : IDisposable
         StateHasChanged();
     }
 
+    private void CancelPreview()
+    {
+        var cts = _previewCts;
+        _previewCts = null;
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
     public void Dispose()
     {
         _disposed = true;
         CancelDelay();
-        _previewCts?.Cancel();
+        CancelPreview();
         GC.SuppressFinalize(this);
     }
 }

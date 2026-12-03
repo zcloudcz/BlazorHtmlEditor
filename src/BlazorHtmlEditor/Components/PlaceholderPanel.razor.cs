@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BlazorHtmlEditor.Components;
 
-public partial class PlaceholderPanel
+public partial class PlaceholderPanel : IDisposable
 {
     private string _search = string.Empty;
     private IReadOnlyList<PlaceholderInfo> _items = Array.Empty<PlaceholderInfo>();
@@ -13,6 +13,9 @@ public partial class PlaceholderPanel
     private bool _resolved;
     private BlazorHtmlEditorOptions _options = new();
     private ILogger _logger = NullLogger.Instance;
+    private long _generation;
+    private CancellationTokenSource? _loadCts;
+    private bool _disposed;
 
     [Inject]
     private IServiceProvider Services { get; set; } = default!;
@@ -48,6 +51,8 @@ public partial class PlaceholderPanel
         {
             if (!ReferenceEquals(Placeholders, _placeholdersParam) || !_resolved)
             {
+                _generation++;
+                CancelLoad();
                 _placeholdersParam = Placeholders;
                 _items = Placeholders.ToList();
                 _resolved = true;
@@ -61,6 +66,8 @@ public partial class PlaceholderPanel
             return;
         }
 
+        var generation = ++_generation;
+        CancelLoad();
         _placeholdersParam = null;
         _resolved = true;
         _items = Array.Empty<PlaceholderInfo>();
@@ -70,14 +77,60 @@ public partial class PlaceholderPanel
             return;
         }
 
+        var cts = new CancellationTokenSource();
+        _loadCts = cts;
+        IReadOnlyList<PlaceholderInfo>? loaded = null;
         try
         {
-            _items = await provider.GetPlaceholdersAsync(CancellationToken.None);
+            loaded = await provider.GetPlaceholdersAsync(cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            return;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Loading placeholders from {Provider} failed.", provider.GetType().Name);
         }
+        finally
+        {
+            if (ReferenceEquals(_loadCts, cts))
+            {
+                _loadCts = null;
+            }
+
+            cts.Dispose();
+        }
+
+        if (generation == _generation && !_disposed && loaded is not null)
+        {
+            _items = loaded;
+        }
+    }
+
+    private void CancelLoad()
+    {
+        var cts = _loadCts;
+        _loadCts = null;
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        CancelLoad();
+        GC.SuppressFinalize(this);
     }
 
     internal IReadOnlyList<PlaceholderGroup> Groups()

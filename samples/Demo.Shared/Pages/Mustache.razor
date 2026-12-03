@@ -11,7 +11,7 @@
                 OnSave="OnSave"
                 Height="560px" />
 
-<p>Saved: <span id="saved-count">@_saved</span> <span id="saved-sha">@_savedSha</span></p>
+<p>Saved: <span id="saved-count">@_saved</span> <span id="saved-sha">@_savedSha</span> Renders: <span id="render-count">@_renderer.RenderCount</span></p>
 <pre id="bound-json">@Samples.ToJson(_template)</pre>
 
 @code {
@@ -19,6 +19,8 @@
     private readonly MustachePreviewRenderer _renderer = new(Samples.Placeholders);
     private int _saved;
     private string _savedSha = string.Empty;
+
+    protected override void OnInitialized() => _renderer.Rendered += () => _ = InvokeAsync(StateHasChanged);
 
     private void OnSave(string value)
     {

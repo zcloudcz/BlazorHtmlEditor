@@ -13,7 +13,7 @@ public partial class PreviewFrame : IAsyncDisposable
     public const int PhoneWidthPx = 375;
 
     private ElementReference _iframe;
-    private IJSObjectReference? _module;
+    private Task<IJSObjectReference>? _moduleTask;
     private string? _shownHtml;
     private bool _moduleFailed;
     private bool _disposed;
@@ -56,29 +56,36 @@ public partial class PreviewFrame : IAsyncDisposable
         }
 
         var html = Html ?? string.Empty;
-        if (_module is not null && string.Equals(html, _shownHtml, StringComparison.Ordinal))
+        if (_moduleTask is { IsCompletedSuccessfully: true } && string.Equals(html, _shownHtml, StringComparison.Ordinal))
         {
             return;
         }
 
         try
         {
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", EditorModule.Path);
+            _moduleTask ??= JS.InvokeAsync<IJSObjectReference>("import", EditorModule.Path).AsTask();
+            var module = await _moduleTask;
             if (_disposed)
             {
                 return;
             }
 
             html = Html ?? string.Empty;
-            await _module.InvokeVoidAsync("setPreview", _iframe, html);
+            if (string.Equals(html, _shownHtml, StringComparison.Ordinal))
+            {
+                return;
+            }
+
             _shownHtml = html;
+            await module.InvokeVoidAsync("setPreview", _iframe, html);
         }
         catch (JSDisconnectedException)
         {
         }
         catch (Exception ex)
         {
-            _moduleFailed = _module is null;
+            _moduleFailed = _moduleTask is { IsCompletedSuccessfully: false };
+            _shownHtml = null;
             _logger.LogError(ex, "Updating the preview frame failed.");
         }
     }
@@ -91,11 +98,13 @@ public partial class PreviewFrame : IAsyncDisposable
         }
 
         _disposed = true;
-        if (_module is not null)
+        var moduleTask = _moduleTask;
+        if (moduleTask is not null)
         {
             try
             {
-                await _module.DisposeAsync();
+                var module = await moduleTask;
+                await module.DisposeAsync();
             }
             catch (Exception ex)
             {

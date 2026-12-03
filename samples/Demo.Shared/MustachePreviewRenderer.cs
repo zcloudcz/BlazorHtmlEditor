@@ -15,6 +15,10 @@ public sealed partial class MustachePreviewRenderer : ITemplatePreviewRenderer
 
     public int DelayMs { get; set; }
 
+    public int RenderCount { get; private set; }
+
+    public event Action? Rendered;
+
     public async Task<PreviewResult> RenderAsync(string template, CancellationToken ct)
     {
         if (DelayMs > 0)
@@ -35,6 +39,8 @@ public sealed partial class MustachePreviewRenderer : ITemplatePreviewRenderer
             errors.Add($"Unknown placeholder {key}");
             return m.Value;
         });
+        RenderCount++;
+        Rendered?.Invoke();
         return new PreviewResult(html, errors);
     }
 

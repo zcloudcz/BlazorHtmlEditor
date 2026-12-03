@@ -12,6 +12,7 @@
                 ShowSaveButton="@ShowSaveButton"
                 OnSave="OnSaveAsync"
                 PreviewRenderer="@_renderer"
+                AutoRefreshPreview="@_autoRefresh"
                 InitialPane="@(DefaultTab == EditorTab.Preview ? TemplateEditorPane.Preview : TemplateEditorPane.Code)"
                 Height="@Height"
                 Texts="@Texts" />

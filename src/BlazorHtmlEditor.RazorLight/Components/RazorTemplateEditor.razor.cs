@@ -12,6 +12,7 @@ public partial class RazorTemplateEditor<TModel> where TModel : class, new()
     private IReadOnlyList<PlaceholderInfo> _placeholders = Array.Empty<PlaceholderInfo>();
     private ITemplatePreviewRenderer? _renderer;
     private TModel? _demoData;
+    private bool _autoRefresh = true;
 
     [Inject]
     private IServiceProvider Services { get; set; } = default!;
@@ -46,6 +47,9 @@ public partial class RazorTemplateEditor<TModel> where TModel : class, new()
     [Parameter]
     public TModel? DemoData { get; set; }
 
+    [Parameter]
+    public bool? AutoRefreshPreview { get; set; }
+
     protected override void OnInitialized()
     {
         _content = InitialContent;
@@ -54,6 +58,11 @@ public partial class RazorTemplateEditor<TModel> where TModel : class, new()
         _demoData = DemoData ?? CreateDemoData();
         var engine = Services.GetService<IRazorLightEngine>() ?? RazorLightEngines.Shared;
         _renderer = new RazorLightPreviewRenderer<TModel>(engine, () => _demoData);
+    }
+
+    protected override void OnParametersSet()
+    {
+        _autoRefresh = AutoRefreshPreview ?? Services.GetService<RazorLightPreviewOptions>()?.AutoRefresh ?? true;
     }
 
     public async Task<string> GetContent() => _editor is null ? _content : await _editor.GetValueAsync();

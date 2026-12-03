@@ -3,9 +3,10 @@ using Microsoft.AspNetCore.Components;
 namespace BlazorHtmlEditor.Components;
 
 [Obsolete("RazorCodeEditor is replaced by HtmlCodeEditor with Language=\"razor\".", DiagnosticId = "BHE0001")]
-public partial class RazorCodeEditor
+public partial class RazorCodeEditor : IAsyncDisposable
 {
     private HtmlCodeEditor? _inner;
+    private bool _disposed;
 
     [Parameter]
     public string Code { get; set; } = string.Empty;
@@ -27,4 +28,20 @@ public partial class RazorCodeEditor
     public Task FocusEditor() => _inner is null ? Task.CompletedTask : _inner.FocusAsync();
 
     private Task OnInnerChangedAsync(string value) => OnCodeChanged.InvokeAsync(value);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        if (_inner is not null)
+        {
+            await _inner.DisposeAsync();
+        }
+
+        GC.SuppressFinalize(this);
+    }
 }
