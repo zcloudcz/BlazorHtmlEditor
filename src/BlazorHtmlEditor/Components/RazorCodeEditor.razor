@@ -1,6 +1,9 @@
-@inject IJSRuntime JSRuntime
-@implements IAsyncDisposable
+@namespace BlazorHtmlEditor.Components
 
-<div class="monaco-editor-container">
-    <div id="@EditorId" style="width: 100%; height: 100%;"></div>
+<div id="@EditorId" class="bhe-razor-code-editor" style="width:100%;height:100%;">
+    <HtmlCodeEditor @ref="_inner"
+                    Value="@Code"
+                    ValueChanged="OnInnerChangedAsync"
+                    Language="razor"
+                    Height="100%" />
 </div>
