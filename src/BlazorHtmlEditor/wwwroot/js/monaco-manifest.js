@@ -8,9 +8,6 @@ export const monacoManifest = Object.freeze({
   ],
   "workers": {
     "editor": "assets/editor.worker-Dpo8bqBT.js",
-    "html": "assets/html.worker-rsc3ukne.js",
-    "css": "assets/css.worker-lEaMCAnc.js",
-    "json": "assets/json.worker-BJDtq78O.js",
-    "ts": "assets/ts.worker-UVPVlqGu.js"
+    "html": "assets/html.worker-rsc3ukne.js"
   }
 });

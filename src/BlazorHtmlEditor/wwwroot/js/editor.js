@@ -241,23 +241,10 @@ function injectScript(src) {
 
 function workerAsset(label) {
   const w = monacoManifest.workers;
-  switch (label) {
-    case 'html':
-    case 'handlebars':
-    case 'razor':
-      return w.html;
-    case 'css':
-    case 'scss':
-    case 'less':
-      return w.css;
-    case 'json':
-      return w.json;
-    case 'typescript':
-    case 'javascript':
-      return w.ts;
-    default:
-      return w.editor;
+  if ((label === 'html' || label === 'handlebars' || label === 'razor') && w.html) {
+    return w.html;
   }
+  return w.editor;
 }
 
 function configureWorkers(vs) {
