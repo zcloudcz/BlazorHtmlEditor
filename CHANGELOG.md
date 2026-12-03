@@ -30,6 +30,19 @@
 - Samples: `samples/Demo.Server` (Razor/RazorLight, strict CSP), `samples/Demo.Wasm` (Mustache with a fake renderer), `samples/Demo.Shared`.
 - Tests: bUnit/unit tests and Playwright tests against both demo hosts. CI on GitHub Actions (actions pinned by SHA) with a consumer check that verifies a WebAssembly app does not ship RazorLight. Release on `v*` tags.
 
+### Review 1 fixes (still 2.0.0-preview.1)
+
+- Preview document rebuilt from a fixed sanitized wrapper; the template cannot override the doctype, CSP or `<base>`, and blocked resources are never requested.
+- Synchronization: superseded external writes are dropped, the JS side rejects stale sequence numbers, large values are pulled per acknowledged revision, `FlushAsync` throws on transfer failure and `TemplateEditor` Save aborts with `OnError`.
+- `fallback.js` drives the textarea with the same transport (streams) and is used alone if `editor.js` cannot be imported; `GetValueAsync` waits for startup and throws instead of returning a stale value.
+- Disposal by instance id cancels a pending `create` (no leaked model or listeners).
+- A second leading `U+FEFF` is preserved; Monaco's own format shortcuts are disabled so only `FormatAsync` formats.
+- Preview refresh is timed from the keystroke; manual Refresh renders exactly once; `AutoRefreshPreview` / `RazorLightPreviewOptions.AutoRefresh`.
+- Placeholder providers are cancelled and late results ignored; `PreviewFrame` releases late module references; `RazorCodeEditor` is `IAsyncDisposable`.
+- Monaco reuse checks the loader and version; a failed load can be retried.
+- Demo.Server only serves local clients unless `BHE_DEMO_ALLOW_REMOTE=1`; README documents the RazorLight trust boundary.
+- CI hardening (no persisted credentials, NuGet key via env, consumer check pinned to the local package by hash).
+
 ### Deprecated
 
 - `RazorCodeEditor` (`BHE0001`): a thin wrapper around `HtmlCodeEditor Language="razor"`.

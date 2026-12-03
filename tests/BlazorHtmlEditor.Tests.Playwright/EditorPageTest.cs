@@ -69,13 +69,24 @@ public abstract class EditorPageTest : IAsyncLifetime
     protected static async Task<Dictionary<string, int>> StatsAsync(IPage page) =>
         await page.EvaluateAsync<Dictionary<string, int>>("() => import('/_content/BlazorHtmlEditor/js/editor.js').then(m => m.__bheStats())");
 
-    protected static Task WaitForCleanStatsAsync(IPage page) =>
-        page.WaitForFunctionAsync(@"() => import('/_content/BlazorHtmlEditor/js/editor.js').then(m => {
-            const s = m.__bheStats();
-            return s.instances === 0 && s.pendingCreates === 0 && s.pendingDisposals === 0 && s.timers === 0
-                && s.textareaListeners === 0 && s.snapshots === 0 && s.editors === 0 && s.models === 0
-                && s.placeholderModels === 0 && s.completionProviders === 0 && s.themeListeners === 0;
-        })", null, new PageWaitForFunctionOptions { PollingInterval = 50 });
+    protected static async Task WaitForCleanStatsAsync(IPage page)
+    {
+        try
+        {
+            await page.WaitForFunctionAsync(@"() => import('/_content/BlazorHtmlEditor/js/editor.js').then(m => {
+                const s = m.__bheStats();
+                return s.instances === 0 && s.pendingCreates === 0 && s.pendingDisposals === 0 && s.timers === 0
+                    && s.textareaListeners === 0 && s.snapshots === 0 && s.editors === 0 && s.models === 0
+                    && s.placeholderModels === 0 && s.completionProviders === 0 && s.themeListeners === 0;
+            })", null, new PageWaitForFunctionOptions { PollingInterval = 50 });
+        }
+        catch (TimeoutException)
+        {
+            var stats = await page.EvaluateAsync<string>("() => import('/_content/BlazorHtmlEditor/js/editor.js').then(m => JSON.stringify(m.__bheStats()))");
+            var dom = await page.EvaluateAsync<string>("() => JSON.stringify({ editors: document.querySelectorAll('.bhe-editor').length, models: window.monaco ? monaco.editor.getModels().length : -1 })");
+            throw new TimeoutException($"Editor resources were not released. stats={stats} dom={dom}");
+        }
+    }
 
     protected static Task WaitReadyAsync(IPage page, int index = 0) =>
         Expect(page.Locator(".bhe-editor").Nth(index)).ToHaveAttributeAsync("data-bhe-state", "ready");

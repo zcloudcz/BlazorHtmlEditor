@@ -19,8 +19,9 @@ public class PlaceholderAndPreviewTests : EditorPageTest
         (await page.Locator(".bhe-panel-group-title").AllTextContentsAsync()).ShouldBe(new[] { "Customer", "Invoice", "Other" });
 
         await page.Locator(".bhe-panel-search").FillAsync("E-MAIL");
-        (await page.Locator(".bhe-panel-item").AllAsync()).Count.ShouldBe(1);
+        await Expect(page.Locator(".bhe-panel-item")).ToHaveCountAsync(1);
         await page.Locator(".bhe-panel-search").FillAsync(string.Empty);
+        await Expect(page.Locator(".bhe-panel-item")).ToHaveCountAsync(5);
 
         await SetCursorAsync(page, 1, 4);
         await page.Locator(".bhe-panel-item[data-key='Customer.Name']").ClickAsync();
