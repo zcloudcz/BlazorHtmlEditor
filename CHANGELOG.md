@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1 (2026-12-21)
+
+First 2.x version published to nuget.org; 2.0.0 was tagged but never published. No library changes since 2.0.0.
+
+- Release workflow publishes through NuGet trusted publishing instead of a stored API key.
+
 ## 2.0.0 (2026-12-03)
 
 2.0 is a major version. Implements `docs/spec-2.0.md` (2.0-spec.1); see `docs/dev-notes.md` for the rule-to-test mapping.
